@@ -317,6 +317,13 @@ func (s *Server) createInvitation(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 403, "role_not_assignable", "you can only assign roles lower than your own")
 		return
 	}
+	// FOR UPDATE below locks only rows that already exist, so two requests
+	// for an email with no pending invitation would both insert one. A
+	// transaction-scoped advisory lock on (organization, email) serializes them.
+	if _, err = tx.Exec(r.Context(), `SELECT pg_advisory_xact_lock(hashtextextended('user_invitations:' || $1::text || ':' || $2::text, 0))`, p.OrgID, req.Email); err != nil {
+		s.fail(w, err)
+		return
+	}
 	var exists bool
 	if err = tx.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM users WHERE email = $1)`, req.Email).Scan(&exists); err != nil {
 		s.fail(w, err)

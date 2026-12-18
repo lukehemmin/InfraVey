@@ -11,6 +11,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -300,5 +302,37 @@ func TestMembersAndInvitations(t *testing.T) {
 		if err := db.QueryRow(ctx, `SELECT count(*) FROM audit_logs WHERE action = $1`, action).Scan(&got); err != nil || got != n {
 			t.Errorf("audit %s: got %d, want %d (%v)", action, got, n, err)
 		}
+	}
+
+	// Concurrent invitations for the same new email leave one pending.
+	const racers = 8
+	codes := make(chan int, racers)
+	var wg sync.WaitGroup
+	for range racers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			req, _ := http.NewRequest("POST", ts.URL+"/api/v1/invitations", strings.NewReader(`{"email":"race@example.com","role":"viewer"}`))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Origin", testOrigin)
+			res, err := owner.client.Do(req)
+			if err != nil {
+				codes <- 0
+				return
+			}
+			res.Body.Close()
+			codes <- res.StatusCode
+		}()
+	}
+	wg.Wait()
+	close(codes)
+	for c := range codes {
+		if c != 201 {
+			t.Fatalf("concurrent invitation: expected 201, got %d", c)
+		}
+	}
+	var live int
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM user_invitations WHERE email = 'race@example.com' AND accepted_at IS NULL AND revoked_at IS NULL`).Scan(&live); err != nil || live != 1 {
+		t.Fatalf("expected exactly 1 pending invitation after concurrent creates, got %d (%v)", live, err)
 	}
 }
