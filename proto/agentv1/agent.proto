@@ -33,8 +33,18 @@ message Sample {
   optional uint64 memory_used_bytes = 3;
   optional uint64 disk_total_bytes = 4;
   optional uint64 disk_used_bytes = 5;
+  // Cumulative byte counters summed over the counted interfaces: physical
+  // NICs, or every non-loopback interface when the host has none (e.g. a
+  // container). Counters reset on reboot, so they are not a rate.
   optional uint64 network_rx_bytes = 6;
   optional uint64 network_tx_bytes = 7;
+  // Bytes moved on the counted interfaces since the previous sample, summed
+  // per interface so a counter reset or an interface appearing/disappearing
+  // does not produce a negative or inflated value. Set together, and only
+  // when a previous sample exists within 60 seconds.
+  optional uint64 network_rx_delta_bytes = 8;
+  optional uint64 network_tx_delta_bytes = 9;
+  optional uint32 network_delta_ms = 10;
 }
 
 message ReportResponse {}

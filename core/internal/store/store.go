@@ -14,10 +14,12 @@ var (
 	migration001 string
 	//go:embed 002_agent_certificates.sql
 	migration002 string
+	//go:embed 003_metric_rollups.sql
+	migration003 string
 )
 
 // migrations are applied in order; never edit or reorder an applied entry.
-var migrations = []string{migration001, migration002}
+var migrations = []string{migration001, migration002, migration003}
 
 func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(url)
@@ -72,11 +74,16 @@ func migrateTo(ctx context.Context, db *pgxpool.Pool, target int) error {
 }
 
 // Prune limits each statement to keep maintenance from holding large locks.
+// Raw samples are kept until the rollup has folded them into buckets, so a
+// failing rollup delays deletion instead of losing history; before the
+// first rollup the state subquery is NULL and nothing raw is deleted.
 func Prune(ctx context.Context, db *pgxpool.Pool) error {
 	for _, query := range []string{
 		`DELETE FROM user_sessions WHERE token_hash IN (SELECT token_hash FROM user_sessions WHERE expires_at<=now() LIMIT 5000)`,
 		`DELETE FROM agent_enrollment_tokens WHERE token_hash IN (SELECT token_hash FROM agent_enrollment_tokens WHERE expires_at<=now() LIMIT 5000)`,
-		`DELETE FROM metrics_raw WHERE (node_id,recorded_at) IN (SELECT node_id,recorded_at FROM metrics_raw WHERE recorded_at < now()-interval '24 hours' ORDER BY recorded_at LIMIT 50000)`,
+		`DELETE FROM metrics_raw WHERE (node_id,recorded_at) IN (SELECT node_id,recorded_at FROM metrics_raw WHERE recorded_at < now()-interval '24 hours' AND recorded_at < (SELECT done_until - interval '5 minutes' FROM metric_rollup_state) ORDER BY recorded_at LIMIT 50000)`,
+		`DELETE FROM metric_buckets WHERE (node_id,step_seconds,bucket_start) IN (SELECT node_id,step_seconds,bucket_start FROM metric_buckets WHERE step_seconds=60 AND bucket_start < now()-interval '7 days' LIMIT 50000)`,
+		`DELETE FROM metric_buckets WHERE (node_id,step_seconds,bucket_start) IN (SELECT node_id,step_seconds,bucket_start FROM metric_buckets WHERE step_seconds=3600 AND bucket_start < now()-interval '400 days' LIMIT 50000)`,
 	} {
 		if _, err := db.Exec(ctx, query); err != nil {
 			return err

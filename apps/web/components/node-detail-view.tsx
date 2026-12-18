@@ -6,15 +6,17 @@ import { ApiError, clientApi } from '@/lib/client-api';
 import {
   computeUsagePercent,
   credentialState,
+  formatBitRate,
   formatBytes,
   formatDate,
   formatDateTime,
   formatPercent,
   sortSamplesChronologically,
+  toBitsPerSecond,
   type SeriesPoint,
 } from '@/lib/format';
 import type { Messages } from '@/lib/i18n';
-import type { Locale, MetricSample, MetricsResponse, NodeItem } from '@/lib/types';
+import type { Locale, MetricResolution, MetricSample, MetricsResponse, NodeItem } from '@/lib/types';
 import { MetricChart } from './metric-chart';
 import { usePreferences } from './preferences-provider';
 import { StatusBadge } from './status-badge';
@@ -43,7 +45,7 @@ function CredentialLine({ node, locale, messages }: { node: NodeItem; locale: Lo
   );
 }
 
-const WINDOWS = [5, 15, 60, 360] as const;
+const WINDOWS = [5, 15, 60, 360, 1440, 10080, 43200] as const;
 type WindowMinutes = (typeof WINDOWS)[number];
 
 export function NodeDetailView({
@@ -59,6 +61,10 @@ export function NodeDetailView({
   const [node, setNode] = useState<NodeItem>(initialNode);
   const [samples, setSamples] = useState<MetricSample[] | null>(() => initialMetrics && sortSamplesChronologically(initialMetrics));
   const [windowMinutes, setWindowMinutes] = useState<WindowMinutes>(5);
+  // The server-rendered first window (5 min) is always raw samples.
+  const [resolution, setResolution] = useState<MetricResolution>('raw');
+  // Summary tiles show the newest raw sample even when the charts show averages.
+  const [latestRaw, setLatestRaw] = useState<MetricSample | null>(null);
   const [showTexture, setShowTexture] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -78,13 +84,17 @@ export function NodeDetailView({
         setError(null);
       }
       try {
-        const [nodeRes, metricsRes] = await Promise.all([
-          clientApi<NodeItem>(`/nodes/${encodeURIComponent(node.id)}`),
-          clientApi<MetricsResponse>(`/nodes/${encodeURIComponent(node.id)}/metrics?minutes=${minutes}`),
+        const base = `/nodes/${encodeURIComponent(node.id)}`;
+        const [nodeRes, metricsRes, recentRes] = await Promise.all([
+          clientApi<NodeItem>(base),
+          clientApi<MetricsResponse>(`${base}/metrics?minutes=${minutes}`),
+          minutes > 60 ? clientApi<MetricsResponse>(`${base}/metrics?minutes=1`) : Promise.resolve(null),
         ]);
         if (seq !== requestSeq.current) return;
         setNode(nodeRes);
         setSamples(sortSamplesChronologically(metricsRes.items));
+        setResolution(metricsRes.resolution);
+        setLatestRaw(recentRes ? (sortSamplesChronologically(recentRes.items).at(-1) ?? null) : null);
         setWindowMinutes(minutes);
         setPollError(null);
       } catch (err) {
@@ -145,20 +155,25 @@ export function NodeDetailView({
         timestampMs,
         value: computeUsagePercent(sample.disk_used_bytes, sample.disk_total_bytes),
       });
-      rx.push({ index, recordedAt: sample.recorded_at, timestampMs, value: sample.network_rx_bytes });
-      tx.push({ index, recordedAt: sample.recorded_at, timestampMs, value: sample.network_tx_bytes });
+      rx.push({ index, recordedAt: sample.recorded_at, timestampMs, value: toBitsPerSecond(sample.network_rx_bytes_per_second) });
+      tx.push({ index, recordedAt: sample.recorded_at, timestampMs, value: toBitsPerSecond(sample.network_tx_bytes_per_second) });
     });
 
     return { cpu, memory, disk, rx, tx };
   }, [samples]);
 
-  const latest = samples?.at(-1);
+  const latest = resolution === 'raw' ? samples?.at(-1) : latestRaw;
+  const bucketNote =
+    resolution === '1m' ? messages.perMinuteAverages : resolution === '1h' ? messages.perHourAverages : undefined;
 
   function labelForWindow(minutes: WindowMinutes): string {
     if (minutes === 5) return messages.window5m;
     if (minutes === 15) return messages.window15m;
     if (minutes === 60) return messages.window60m;
-    return messages.window360m;
+    if (minutes === 360) return messages.window360m;
+    if (minutes === 1440) return messages.window1440m;
+    if (minutes === 10080) return messages.window10080m;
+    return messages.window43200m;
   }
 
   return (
@@ -240,7 +255,7 @@ export function NodeDetailView({
       <div className="flex flex-wrap items-center justify-between gap-3 border-y border-[var(--border-hairline)] py-3">
         <div className="flex flex-wrap items-center gap-3">
           <span className="text-xs font-medium text-[var(--text-secondary)]">{messages.metricsWindowLabel}</span>
-          <div className="inline-flex rounded-md border border-[var(--border-hairline)] bg-[var(--surface-1)] p-0.5 text-xs">
+          <div className="inline-flex flex-wrap rounded-md border border-[var(--border-hairline)] bg-[var(--surface-1)] p-0.5 text-xs">
             {WINDOWS.map((minutes) => (
               <button
                 key={minutes}
@@ -248,7 +263,7 @@ export function NodeDetailView({
                 onClick={() => loadTelemetry(minutes)}
                 disabled={loading || revoking}
                 aria-pressed={windowMinutes === minutes}
-                className={`rounded px-2.5 py-1 font-medium ${
+                className={`whitespace-nowrap rounded px-2.5 py-1 font-medium ${
                   windowMinutes === minutes
                     ? 'bg-[var(--surface-2)] text-[var(--text-primary)]'
                     : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -308,10 +323,10 @@ export function NodeDetailView({
         <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-1)] p-4">
           <p className="text-xs text-[var(--text-secondary)]">{messages.networkRates}</p>
           <p className="mt-1.5 text-sm font-semibold tabular-nums text-[var(--text-primary)]">
-            RX {latest ? formatBytes(latest.network_rx_bytes, locale) : messages.unavailableValue}
+            RX {latest ? formatBitRate(toBitsPerSecond(latest.network_rx_bytes_per_second), locale) : messages.unavailableValue}
           </p>
           <p className="text-sm font-semibold tabular-nums text-[var(--text-secondary)]">
-            TX {latest ? formatBytes(latest.network_tx_bytes, locale) : messages.unavailableValue}
+            TX {latest ? formatBitRate(toBitsPerSecond(latest.network_tx_bytes_per_second), locale) : messages.unavailableValue}
           </p>
         </div>
       </div>
@@ -323,6 +338,7 @@ export function NodeDetailView({
       ) : (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <MetricChart
+            subtitle={bucketNote}
             title={messages.cpuUsage}
             series={[{ id: 'cpu', label: messages.cpuUsage, colorVar: '--series-1', points: seriesData.cpu }]}
             isPercent
@@ -333,6 +349,7 @@ export function NodeDetailView({
             showTexture={showTexture}
           />
           <MetricChart
+            subtitle={bucketNote}
             title={messages.memoryUsage}
             series={[{ id: 'memory', label: messages.memoryUsage, colorVar: '--series-1', points: seriesData.memory }]}
             isPercent
@@ -343,6 +360,7 @@ export function NodeDetailView({
             showTexture={showTexture}
           />
           <MetricChart
+            subtitle={bucketNote}
             title={messages.diskUsage}
             series={[{ id: 'disk', label: messages.diskUsage, colorVar: '--series-1', points: seriesData.disk }]}
             isPercent
@@ -353,13 +371,14 @@ export function NodeDetailView({
             showTexture={showTexture}
           />
           <MetricChart
+            subtitle={bucketNote}
             title={messages.networkRates}
             series={[
               { id: 'rx', label: messages.networkRx, colorVar: '--series-1', points: seriesData.rx },
               { id: 'tx', label: messages.networkTx, colorVar: '--series-2', points: seriesData.tx },
             ]}
             isPercent={false}
-            formatValue={(v) => formatBytes(v, locale)}
+            formatValue={(v) => formatBitRate(v, locale)}
             locale={locale}
             messages={messages}
             loading={loading}

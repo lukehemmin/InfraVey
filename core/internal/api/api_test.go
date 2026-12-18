@@ -177,9 +177,17 @@ func TestPhase1Integration(t *testing.T) {
 	gClient := dial(agentCertPEM, agentKey)
 	cpu := 42.5
 	memTotal, memUsed := uint64(8192), uint64(4096)
+	rxDelta, txDelta, deltaMs := uint64(10_000), uint64(2_500), uint32(5000)
+	if _, err := gClient.Report(ctx, &agentv1.ReportRequest{
+		ProtocolVersion: "1", Hostname: "host-1", Os: "linux", Arch: "amd64",
+		Sample: &agentv1.Sample{NetworkRxDeltaBytes: &rxDelta, NetworkDeltaMs: &deltaMs},
+	}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("expected InvalidArgument for an incomplete network delta, got %v", err)
+	}
 	if _, err = gClient.Report(ctx, &agentv1.ReportRequest{
 		ProtocolVersion: "1", Hostname: "host-1", Os: "linux", Arch: "amd64",
-		Sample: &agentv1.Sample{CpuPercent: &cpu, MemoryTotalBytes: &memTotal, MemoryUsedBytes: &memUsed},
+		Sample: &agentv1.Sample{CpuPercent: &cpu, MemoryTotalBytes: &memTotal, MemoryUsedBytes: &memUsed,
+			NetworkRxDeltaBytes: &rxDelta, NetworkTxDeltaBytes: &txDelta, NetworkDeltaMs: &deltaMs},
 	}); err != nil {
 		t.Fatalf("Report failed: %v", err)
 	}
@@ -198,11 +206,31 @@ func TestPhase1Integration(t *testing.T) {
 		t.Fatalf("expected 1 online node, got %+v", nodes.Items)
 	}
 	mRes, _ := client.Get(ts.URL + "/api/v1/nodes/" + nodes.Items[0].ID + "/metrics?minutes=5")
-	var metrics struct{ Items []map[string]any }
+	var metrics struct {
+		Items      []map[string]any
+		Resolution string
+	}
 	_ = json.NewDecoder(mRes.Body).Decode(&metrics)
 	mRes.Body.Close()
-	if len(metrics.Items) != 1 || metrics.Items[0]["cpu_percent"] != 42.5 {
-		t.Fatalf("unexpected metrics: %+v", metrics.Items)
+	if len(metrics.Items) != 1 || metrics.Items[0]["cpu_percent"] != 42.5 ||
+		metrics.Items[0]["network_rx_bytes_per_second"] != 2000.0 || metrics.Items[0]["network_tx_bytes_per_second"] != 500.0 ||
+		metrics.Items[0]["network_rx_bytes"] != nil || metrics.Resolution != "raw" {
+		t.Fatalf("unexpected metrics: %+v", metrics)
+	}
+	for _, q := range []string{"minutes=1440", "minutes=43200", "minutes=999999"} {
+		res, err := client.Get(ts.URL + "/api/v1/nodes/" + nodes.Items[0].ID + "/metrics?" + q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var series struct {
+			Resolution  string `json:"resolution"`
+			StepSeconds int    `json:"step_seconds"`
+		}
+		_ = json.NewDecoder(res.Body).Decode(&series)
+		res.Body.Close()
+		if res.StatusCode != 200 || (q == "minutes=1440" && series.StepSeconds != 60) || (q != "minutes=1440" && series.StepSeconds != 3600) {
+			t.Fatalf("%s: status %d series %+v", q, res.StatusCode, series)
+		}
 	}
 
 	// The same token hash is rejected after expiry even when never used.
