@@ -10,20 +10,23 @@ export function AuthScreen({
   initialLocale,
   initialTheme,
   coreUnavailable,
+  invited,
 }: {
   mode: 'login' | 'setup';
   initialLocale: Locale;
   initialTheme: Theme;
   coreUnavailable?: boolean;
+  /** Login after accepting an invitation. */
+  invited?: boolean;
 }) {
   return (
     <PreferencesProvider initialLocale={initialLocale} initialTheme={initialTheme}>
-      <AuthForm mode={mode} coreUnavailable={coreUnavailable} />
+      <AuthForm mode={mode} coreUnavailable={coreUnavailable} invited={invited} />
     </PreferencesProvider>
   );
 }
 
-function AuthForm({ mode, coreUnavailable }: { mode: 'login' | 'setup'; coreUnavailable?: boolean }) {
+function AuthForm({ mode, coreUnavailable, invited }: { mode: 'login' | 'setup'; coreUnavailable?: boolean; invited?: boolean }) {
   const { locale, theme, messages, setLocale, setTheme } = usePreferences();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -97,6 +100,12 @@ function AuthForm({ mode, coreUnavailable }: { mode: 'login' | 'setup'; coreUnav
         <p className="mt-1 text-sm text-[var(--text-secondary)]">
           {mode === 'setup' ? messages.setupSubtitle : messages.loginSubtitle}
         </p>
+
+        {invited && mode === 'login' ? (
+          <p role="status" className="mt-4 rounded-md border border-[var(--status-good)] px-3 py-2 text-sm text-[var(--text-primary)]">
+            {messages.loginInvitedNotice}
+          </p>
+        ) : null}
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
           <div>

@@ -45,6 +45,15 @@ func main() {
 		}
 		certTTL = d
 	}
+	inviteTTL := 72 * time.Hour
+	if v := os.Getenv("INFRAVEY_INVITE_TTL"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < 15*time.Minute || d > 30*24*time.Hour {
+			log.Error("INFRAVEY_INVITE_TTL must be a Go duration between 15m and 720h (30 days)")
+			os.Exit(1)
+		}
+		inviteTTL = d
+	}
 
 	startupCtx, startupCancel := context.WithTimeout(ctx, 15*time.Second)
 	db, err := store.Open(startupCtx, dbURL)
@@ -65,7 +74,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	restSrv, err := api.New(db, authority, api.Config{PublicOrigin: origin, SetupTokenFile: setupFile, AgentCertTTL: certTTL, Log: log})
+	restSrv, err := api.New(db, authority, api.Config{PublicOrigin: origin, SetupTokenFile: setupFile, AgentCertTTL: certTTL, InviteTTL: inviteTTL, Log: log})
 	if err != nil {
 		log.Error("API init failed", "err", err)
 		os.Exit(1)

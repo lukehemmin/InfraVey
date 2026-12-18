@@ -113,6 +113,45 @@ export interface Messages {
   nodeNotFound: string;
   latestSummary: string;
   textureLabel: string;
+  navMembers: string;
+  membersTitle: string;
+  membersSubtitle: string;
+  membersReadOnly: string;
+  roleOwner: string;
+  roleAdministrator: string;
+  roleOperator: string;
+  roleViewer: string;
+  inviteTitle: string;
+  inviteSubtitle: string;
+  inviteSubmit: string;
+  inviteLinkLabel: string;
+  copyLink: string;
+  pendingInvitationsTitle: string;
+  noPendingInvitations: string;
+  revokeInvitation: string;
+  revokeInvitationConfirm: string;
+  membersListTitle: string;
+  memberColumn: string;
+  roleColumn: string;
+  actionsColumn: string;
+  memberActive: string;
+  memberDisabled: string;
+  youBadge: string;
+  disableMember: string;
+  enableMember: string;
+  disableMemberConfirm: string;
+  changeRoleLabel: string;
+  inviteAcceptTitle: string;
+  inviteAcceptSubtitle: string;
+  inviteAcceptFor: string;
+  confirmPasswordLabel: string;
+  passwordHint: string;
+  passwordMismatch: string;
+  inviteAcceptSubmit: string;
+  inviteChecking: string;
+  inviteInvalid: string;
+  inviteMissingToken: string;
+  loginInvitedNotice: string;
 }
 
 const en: Messages = {
@@ -228,6 +267,45 @@ const en: Messages = {
   nodeNotFound: 'This node could not be loaded or does not exist.',
   latestSummary: 'Latest telemetry summary',
   textureLabel: 'Accessible lines pattern',
+  navMembers: 'Members',
+  membersTitle: 'Members',
+  membersSubtitle: 'Invite people and manage their roles. You can only grant or change roles below your own.',
+  membersReadOnly: 'Only owners and administrators can manage members.',
+  roleOwner: 'Owner',
+  roleAdministrator: 'Administrator',
+  roleOperator: 'Operator',
+  roleViewer: 'Viewer',
+  inviteTitle: 'Invite a member',
+  inviteSubtitle: 'Creates a single-use link. Share it privately: whoever opens it can create this account until it expires.',
+  inviteSubmit: 'Create invitation link',
+  inviteLinkLabel: 'Invitation link for {email} (shown only once)',
+  copyLink: 'Copy link',
+  pendingInvitationsTitle: 'Pending invitations',
+  noPendingInvitations: 'No pending invitations.',
+  revokeInvitation: 'Revoke',
+  revokeInvitationConfirm: 'Revoke the invitation for {email}? Its link will stop working.',
+  membersListTitle: 'Accounts',
+  memberColumn: 'Member',
+  roleColumn: 'Role',
+  actionsColumn: 'Actions',
+  memberActive: 'Active',
+  memberDisabled: 'Disabled',
+  youBadge: 'You',
+  disableMember: 'Disable',
+  enableMember: 'Enable',
+  disableMemberConfirm: 'Disable {email}? They are signed out immediately and cannot sign in until re-enabled.',
+  changeRoleLabel: 'Role for {email}',
+  inviteAcceptTitle: 'Accept invitation',
+  inviteAcceptSubtitle: 'Set a password to create your InfraVey account.',
+  inviteAcceptFor: 'Invited as {role}. This link expires {date}.',
+  confirmPasswordLabel: 'Confirm password',
+  passwordHint: '12–128 characters.',
+  passwordMismatch: 'Passwords do not match.',
+  inviteAcceptSubmit: 'Create account',
+  inviteChecking: 'Checking invitation…',
+  inviteInvalid: 'This invitation link is invalid, already used, revoked or expired. Ask an administrator for a new one.',
+  inviteMissingToken: 'Open the full invitation link you received; it ends with #token=….',
+  loginInvitedNotice: 'Your account is ready. Sign in with your new password.',
 };
 
 const ko: Messages = {
@@ -343,10 +421,67 @@ const ko: Messages = {
   nodeNotFound: '노드를 불러올 수 없거나 존재하지 않습니다.',
   latestSummary: '최신 메트릭 요약',
   textureLabel: '접근성 빗금 패턴',
+  navMembers: '구성원',
+  membersTitle: '구성원 관리',
+  membersSubtitle: '사용자를 초대하고 역할을 관리합니다. 자신보다 낮은 역할만 부여하거나 변경할 수 있습니다.',
+  membersReadOnly: '구성원은 소유자와 관리자만 관리할 수 있습니다.',
+  roleOwner: '소유자',
+  roleAdministrator: '관리자',
+  roleOperator: '운영자',
+  roleViewer: '조회자',
+  inviteTitle: '구성원 초대',
+  inviteSubtitle: '일회용 링크를 만듭니다. 링크를 가진 사람은 만료 전까지 이 계정을 만들 수 있으니 비공개로 전달하세요.',
+  inviteSubmit: '초대 링크 만들기',
+  inviteLinkLabel: '{email} 초대 링크 (한 번만 표시)',
+  copyLink: '링크 복사',
+  pendingInvitationsTitle: '대기 중인 초대',
+  noPendingInvitations: '대기 중인 초대가 없습니다.',
+  revokeInvitation: '취소',
+  revokeInvitationConfirm: '{email} 초대를 취소하시겠습니까? 초대 링크가 더 이상 동작하지 않습니다.',
+  membersListTitle: '계정 목록',
+  memberColumn: '구성원',
+  roleColumn: '역할',
+  actionsColumn: '작업',
+  memberActive: '활성',
+  memberDisabled: '비활성',
+  youBadge: '나',
+  disableMember: '비활성화',
+  enableMember: '활성화',
+  disableMemberConfirm: '{email} 계정을 비활성화하시겠습니까? 즉시 로그아웃되며 다시 활성화하기 전까지 로그인할 수 없습니다.',
+  changeRoleLabel: '{email}의 역할',
+  inviteAcceptTitle: '초대 수락',
+  inviteAcceptSubtitle: '비밀번호를 설정해 InfraVey 계정을 만드세요.',
+  inviteAcceptFor: '{role} 역할로 초대되었습니다. 이 링크는 {date}에 만료됩니다.',
+  confirmPasswordLabel: '비밀번호 확인',
+  passwordHint: '12–128자.',
+  passwordMismatch: '비밀번호가 일치하지 않습니다.',
+  inviteAcceptSubmit: '계정 만들기',
+  inviteChecking: '초대 확인 중…',
+  inviteInvalid: '초대 링크가 올바르지 않거나 이미 사용·취소·만료되었습니다. 관리자에게 새 링크를 요청하세요.',
+  inviteMissingToken: '받은 초대 링크 전체를 여세요. 링크는 #token=…으로 끝납니다.',
+  loginInvitedNotice: '계정이 만들어졌습니다. 새 비밀번호로 로그인하세요.',
 };
 
 const dictionaries: Record<Locale, Messages> = { en, ko };
 
 export function getMessages(locale: Locale): Messages {
   return dictionaries[locale];
+}
+
+const ROLE_KEYS = {
+  owner: 'roleOwner',
+  administrator: 'roleAdministrator',
+  operator: 'roleOperator',
+  viewer: 'roleViewer',
+} as const;
+
+/** Localized role name; unknown roles are shown as returned by the API. */
+export function roleName(messages: Messages, role: string): string {
+  const key = ROLE_KEYS[role as keyof typeof ROLE_KEYS];
+  return key ? messages[key] : role;
+}
+
+/** Replaces {name} placeholders. */
+export function fill(template: string, values: Record<string, string>): string {
+  return template.replace(/\{(\w+)\}/g, (match, name: string) => values[name] ?? match);
 }

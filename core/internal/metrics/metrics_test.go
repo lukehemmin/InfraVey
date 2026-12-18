@@ -37,12 +37,14 @@ func scratchDB(t *testing.T) *pgxpool.Pool {
 		t.Skipf("cannot create scratch database: %v", err)
 	}
 	t.Cleanup(func() { _, _ = admin.Exec(context.Background(), "DROP DATABASE IF EXISTS "+name+" WITH (FORCE)") })
-	cfg, err := pgx.ParseConfig(base)
+	// ConnString() would return the original string, so set the database on
+	// the parsed config instead of round-tripping it.
+	cfg, err := pgxpool.ParseConfig(base)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Database = name
-	db, err := store.Open(ctx, cfg.ConnString())
+	cfg.ConnConfig.Database = name
+	db, err := store.OpenConfig(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

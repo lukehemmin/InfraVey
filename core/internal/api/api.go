@@ -42,6 +42,7 @@ type Config struct {
 	OfflineAfter   time.Duration
 	SessionTTL     time.Duration
 	EnrollTokenTTL time.Duration
+	InviteTTL      time.Duration
 	AgentCertTTL   time.Duration
 	Log            *slog.Logger
 }
@@ -87,6 +88,9 @@ func New(db *pgxpool.Pool, authority *ca.Authority, cfg Config) (*Server, error)
 	if cfg.EnrollTokenTTL <= 0 {
 		cfg.EnrollTokenTTL = 15 * time.Minute
 	}
+	if cfg.InviteTTL <= 0 {
+		cfg.InviteTTL = 72 * time.Hour
+	}
 	if cfg.AgentCertTTL <= 0 {
 		cfg.AgentCertTTL = 365 * 24 * time.Hour
 	}
@@ -106,12 +110,16 @@ func (s *Server) Router() http.Handler {
 	setupLimit := rate.NewLimiter(rate.Every(2*time.Second), 5)
 	loginLimit := rate.NewLimiter(rate.Every(time.Second), 10)
 	enrollLimit := rate.NewLimiter(rate.Every(500*time.Millisecond), 20)
+	inviteLimit := rate.NewLimiter(rate.Every(time.Second), 10)
 	r.Get("/healthz", s.healthz)
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Get("/setup", s.setupStatus)
 		r.Post("/setup", s.browserOrigin(limited(setupLimit, s.setup)))
 		r.Post("/auth/login", s.browserOrigin(limited(loginLimit, s.login)))
 		r.Post("/agents/enroll", limited(enrollLimit, s.enrollAgent))
+		// Invitation links are used before the invitee has a session.
+		r.Post("/invitations/inspect", s.browserOrigin(limited(inviteLimit, s.inspectInvitation)))
+		r.Post("/invitations/accept", s.browserOrigin(limited(inviteLimit, s.acceptInvitation)))
 		r.Group(func(r chi.Router) {
 			r.Use(s.requireSession)
 			r.Get("/auth/me", s.me)
@@ -122,6 +130,13 @@ func (s *Server) Router() http.Handler {
 			r.With(s.requirePerm("agents.manage")).Post("/agents/enrollment-tokens", s.browserOrigin(s.createEnrollmentToken))
 			r.With(s.requirePerm("agents.manage")).Post("/agents/{id}/revoke", s.browserOrigin(s.revokeAgent))
 			r.With(s.requirePerm("audit.read")).Get("/audit-logs", s.auditLogs)
+			r.With(s.requirePerm("members.read")).Get("/members", s.listMembers)
+			r.With(s.requirePerm("members.manage")).Post("/members/{id}/role", s.browserOrigin(s.updateMemberRole))
+			r.With(s.requirePerm("members.manage")).Post("/members/{id}/disable", s.browserOrigin(s.disableMember))
+			r.With(s.requirePerm("members.manage")).Post("/members/{id}/enable", s.browserOrigin(s.enableMember))
+			r.With(s.requirePerm("members.read")).Get("/invitations", s.listInvitations)
+			r.With(s.requirePerm("members.manage")).Post("/invitations", s.browserOrigin(s.createInvitation))
+			r.With(s.requirePerm("members.manage")).Post("/invitations/{id}/revoke", s.browserOrigin(s.revokeInvitation))
 		})
 	})
 	return r

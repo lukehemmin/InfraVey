@@ -16,16 +16,24 @@ var (
 	migration002 string
 	//go:embed 003_metric_rollups.sql
 	migration003 string
+	//go:embed 004_user_invitations.sql
+	migration004 string
 )
 
 // migrations are applied in order; never edit or reorder an applied entry.
-var migrations = []string{migration001, migration002, migration003}
+var migrations = []string{migration001, migration002, migration003, migration004}
 
 func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
 		return nil, fmt.Errorf("invalid database configuration")
 	}
+	return OpenConfig(ctx, cfg)
+}
+
+// OpenConfig is Open for an already parsed configuration (tests use it to
+// point at a scratch database).
+func OpenConfig(ctx context.Context, cfg *pgxpool.Config) (*pgxpool.Pool, error) {
 	cfg.MaxConns = 12
 	cfg.ConnConfig.RuntimeParams["timezone"] = "UTC"
 	cfg.ConnConfig.RuntimeParams["statement_timeout"] = "7000"
@@ -81,6 +89,8 @@ func Prune(ctx context.Context, db *pgxpool.Pool) error {
 	for _, query := range []string{
 		`DELETE FROM user_sessions WHERE token_hash IN (SELECT token_hash FROM user_sessions WHERE expires_at<=now() LIMIT 5000)`,
 		`DELETE FROM agent_enrollment_tokens WHERE token_hash IN (SELECT token_hash FROM agent_enrollment_tokens WHERE expires_at<=now() LIMIT 5000)`,
+		// Finished or expired invitations stay listed in the audit log only.
+		`DELETE FROM user_invitations WHERE id IN (SELECT id FROM user_invitations WHERE expires_at < now()-interval '30 days' LIMIT 5000)`,
 		`DELETE FROM metrics_raw WHERE (node_id,recorded_at) IN (SELECT node_id,recorded_at FROM metrics_raw WHERE recorded_at < now()-interval '24 hours' AND recorded_at < (SELECT done_until - interval '5 minutes' FROM metric_rollup_state) ORDER BY recorded_at LIMIT 50000)`,
 		`DELETE FROM metric_buckets WHERE (node_id,step_seconds,bucket_start) IN (SELECT node_id,step_seconds,bucket_start FROM metric_buckets WHERE step_seconds=60 AND bucket_start < now()-interval '7 days' LIMIT 50000)`,
 		`DELETE FROM metric_buckets WHERE (node_id,step_seconds,bucket_start) IN (SELECT node_id,step_seconds,bucket_start FROM metric_buckets WHERE step_seconds=3600 AND bucket_start < now()-interval '400 days' LIMIT 50000)`,
