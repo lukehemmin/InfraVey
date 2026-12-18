@@ -296,6 +296,42 @@ func TestPhase1Integration(t *testing.T) {
 		}
 	}
 
+	// An enrollment certificate used for the first time after its renewal was
+	// already issued must not supersede that newer replacement.
+	tok2 := post("/api/v1/agents/enrollment-tokens", map[string]string{"name": "node-2"}, true)
+	var tok2Resp struct {
+		Token string `json:"token"`
+	}
+	_ = json.NewDecoder(tok2.Body).Decode(&tok2Resp)
+	tok2.Body.Close()
+	lateKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	late := post("/api/v1/agents/enroll", map[string]string{"token": tok2Resp.Token, "csr_pem": newCSR(lateKey)}, false)
+	var lateRaw map[string]string
+	_ = json.NewDecoder(late.Body).Decode(&lateRaw)
+	late.Body.Close()
+	if late.StatusCode != 200 {
+		t.Fatalf("second enroll status %d", late.StatusCode)
+	}
+	if _, err := db.Exec(ctx, `UPDATE agent_certificates SET created_at = created_at - interval '1 hour' WHERE agent_id = $1`, lateRaw["agent_id"]); err != nil {
+		t.Fatal(err)
+	}
+	lateClient := dial(lateRaw["certificate_pem"], lateKey)
+	lateRenewKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	lateRenewed, err := lateClient.Renew(ctx, &agentv1.RenewRequest{ProtocolVersion: "1", CsrPem: newCSR(lateRenewKey)})
+	if err != nil {
+		t.Fatalf("Renew before first report failed: %v", err)
+	}
+	if _, err := lateClient.Report(ctx, heartbeat); err != nil {
+		t.Fatalf("first report with the enrollment certificate failed: %v", err)
+	}
+	lateRenewedClient := dial(lateRenewed.GetCertificatePem(), lateRenewKey)
+	if _, err := lateRenewedClient.Report(ctx, heartbeat); err != nil {
+		t.Fatalf("renewed certificate was superseded by the older certificate's first use: %v", err)
+	}
+	if _, err := lateClient.Report(ctx, heartbeat); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("expected enrollment certificate to be superseded by its renewal, got %v", err)
+	}
+
 	// Revoke agent and verify every certificate of it is rejected.
 	if rev := post("/api/v1/agents/"+nodes.Items[0].ID+"/revoke", map[string]string{}, true); rev.StatusCode != 204 {
 		t.Fatalf("expected 204 on revoke, got %d", rev.StatusCode)

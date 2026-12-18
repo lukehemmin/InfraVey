@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { ApiError, clientApi } from '@/lib/client-api';
 import {
   computeUsagePercent,
@@ -18,6 +18,7 @@ import type { Locale, MetricSample, MetricsResponse, NodeItem } from '@/lib/type
 import { MetricChart } from './metric-chart';
 import { usePreferences } from './preferences-provider';
 import { StatusBadge } from './status-badge';
+import { usePolling } from './use-polling';
 
 /** Agent certificate status; the warning states use an icon and text, not color alone. */
 function CredentialLine({ node, locale, messages }: { node: NodeItem; locale: Locale; messages: Messages }) {
@@ -64,25 +65,45 @@ export function NodeDetailView({
   const [revoking, setRevoking] = useState(false);
   const [revokedNotice, setRevokedNotice] = useState<string | null>(null);
 
+  const [pollError, setPollError] = useState<string | null>(null);
+  // Only the most recent request may update state, so a slow background
+  // refresh cannot overwrite a window the user selected afterwards.
+  const requestSeq = useRef(0);
+
   const loadTelemetry = useCallback(
-    async (minutes: WindowMinutes) => {
-      setLoading(true);
-      setError(null);
+    async (minutes: WindowMinutes, background = false) => {
+      const seq = ++requestSeq.current;
+      if (!background) {
+        setLoading(true);
+        setError(null);
+      }
       try {
         const [nodeRes, metricsRes] = await Promise.all([
           clientApi<NodeItem>(`/nodes/${encodeURIComponent(node.id)}`),
           clientApi<MetricsResponse>(`/nodes/${encodeURIComponent(node.id)}/metrics?minutes=${minutes}`),
         ]);
+        if (seq !== requestSeq.current) return;
         setNode(nodeRes);
         setSamples(sortSamplesChronologically(metricsRes.items));
         setWindowMinutes(minutes);
+        setPollError(null);
       } catch (err) {
-        setError(err instanceof ApiError ? err.message : messages.errorUnexpected);
+        if (seq !== requestSeq.current) return;
+        const message = err instanceof ApiError ? err.message : messages.errorUnexpected;
+        if (background) setPollError(message);
+        else setError(message);
       } finally {
-        setLoading(false);
+        if (!background) setLoading(false);
       }
     },
     [node.id, messages.errorUnexpected],
+  );
+
+  usePolling(
+    useCallback(async () => {
+      if (loading || revoking) return;
+      await loadTelemetry(windowMinutes, true);
+    }, [loadTelemetry, windowMinutes, loading, revoking]),
   );
 
   async function handleRevoke() {
@@ -206,6 +227,12 @@ export function NodeDetailView({
       {error || !samples ? (
         <div role="alert" className="rounded-md border border-[var(--status-critical)] bg-[var(--surface-1)] px-4 py-3 text-sm text-[var(--text-primary)]">
           {error ?? messages.errorUnexpected}
+        </div>
+      ) : null}
+      {pollError && !error ? (
+        <div role="status" className="rounded-md border border-[var(--status-critical)] bg-[var(--surface-1)] px-4 py-3 text-sm text-[var(--text-primary)]">
+          <span aria-hidden="true">⚠ </span>
+          {messages.autoRefreshFailed.replace('{error}', pollError)}
         </div>
       ) : null}
 

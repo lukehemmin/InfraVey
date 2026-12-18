@@ -1,14 +1,18 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { ApiError, clientApi } from '@/lib/client-api';
 import { formatDateTime } from '@/lib/format';
 import type { NodeItem, NodesResponse } from '@/lib/types';
 import { usePreferences } from './preferences-provider';
 import { StatusBadge } from './status-badge';
+import { usePolling } from './use-polling';
 
 type StatusFilter = 'all' | 'online' | 'offline';
+
+const DEFAULT_PAGE = 50;
+const MAX_PAGE = 200;
 
 export function FleetDashboard({
   initialNodes,
@@ -30,15 +34,24 @@ export function FleetDashboard({
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [pollError, setPollError] = useState<string | null>(null);
+  // Only the most recent request may update the list, so a background
+  // refresh that resolves late cannot drop pages loaded in the meantime.
+  const requestSeq = useRef(0);
+  const loadedCount = nodes?.length ?? 0;
+
   const refresh = useCallback(async () => {
+    const seq = ++requestSeq.current;
     setLoading(true);
     setError(null);
     try {
       const res = await clientApi<NodesResponse>('/nodes');
+      if (seq !== requestSeq.current) return;
       setNodes(res.items);
       setNextCursor(res.next_cursor);
+      setPollError(null);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : messages.errorUnexpected);
+      if (seq === requestSeq.current) setError(err instanceof ApiError ? err.message : messages.errorUnexpected);
     } finally {
       setLoading(false);
     }
@@ -46,10 +59,12 @@ export function FleetDashboard({
 
   const loadMore = useCallback(async () => {
     if (!nextCursor) return;
+    const seq = ++requestSeq.current;
     setLoadingMore(true);
     setError(null);
     try {
       const res = await clientApi<NodesResponse>(`/nodes?cursor=${encodeURIComponent(nextCursor)}`);
+      if (seq !== requestSeq.current) return;
       setNodes((prev) => {
         const unique = new Map((prev ?? []).map((item) => [item.id, item]));
         for (const item of res.items) unique.set(item.id, item);
@@ -57,11 +72,39 @@ export function FleetDashboard({
       });
       setNextCursor(res.next_cursor);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : messages.errorUnexpected);
+      if (seq === requestSeq.current) setError(err instanceof ApiError ? err.message : messages.errorUnexpected);
     } finally {
       setLoadingMore(false);
     }
   }, [nextCursor, messages.errorUnexpected]);
+
+  // Re-reads as many nodes as are currently loaded, so status stays current
+  // for every visible row, not only the first page.
+  usePolling(
+    useCallback(async () => {
+      if (loading || loadingMore) return;
+      const seq = ++requestSeq.current;
+      const want = Math.max(loadedCount, DEFAULT_PAGE);
+      try {
+        const collected: NodeItem[] = [];
+        let cursor: string | undefined;
+        do {
+          const limit = Math.min(MAX_PAGE, want - collected.length);
+          const res = await clientApi<NodesResponse>(
+            `/nodes?limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
+          );
+          collected.push(...res.items);
+          cursor = res.next_cursor;
+        } while (cursor && collected.length < want);
+        if (seq !== requestSeq.current) return;
+        setNodes(collected);
+        setNextCursor(cursor);
+        setPollError(null);
+      } catch (err) {
+        if (seq === requestSeq.current) setPollError(err instanceof ApiError ? err.message : messages.errorUnexpected);
+      }
+    }, [loading, loadingMore, loadedCount, messages.errorUnexpected]),
+  );
 
   const counts = useMemo(() => {
     let online = 0;
@@ -168,6 +211,12 @@ export function FleetDashboard({
       {error || !nodes ? (
         <div role="alert" className="rounded-md border border-[var(--status-critical)] bg-[var(--surface-1)] px-4 py-3 text-sm text-[var(--text-primary)]">
           {error ?? messages.errorUnexpected}
+        </div>
+      ) : null}
+      {pollError && !error && nodes ? (
+        <div role="status" className="rounded-md border border-[var(--status-critical)] bg-[var(--surface-1)] px-4 py-3 text-sm text-[var(--text-primary)]">
+          <span aria-hidden="true">⚠ </span>
+          {messages.autoRefreshFailed.replace('{error}', pollError)}
         </div>
       ) : null}
 
