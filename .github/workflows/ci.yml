@@ -57,13 +57,54 @@ jobs:
       - run: npm run build
       - run: npm run test:standalone
 
+  e2e:
+    name: Browser E2E (real Core, Web and Agent)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: infravey
+          POSTGRES_DB: infravey_e2e_admin
+          # Disposable CI-only container reachable just from this runner; no credential is stored.
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['127.0.0.1:5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 12
+    env:
+      INFRAVEY_E2E_DATABASE_URL: postgres://infravey@localhost:5432/infravey_e2e_admin?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci
+        working-directory: apps/web
+      - run: npm run build
+        working-directory: apps/web
+      # Uses the Google Chrome preinstalled on GitHub runners (channel: chrome).
+      - run: scripts/e2e.sh
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            apps/web/playwright-report
+            apps/web/test-results
+          retention-days: 7
+
   deployment:
     name: Deployment validation
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Lint shell scripts
-        run: shellcheck -x deployments/*.sh deployments/agent/install.sh
+        run: shellcheck -x deployments/*.sh deployments/agent/install.sh scripts/*.sh
       - name: Generate local deployment secrets and validate checks
         run: |
           ./deployments/init.sh --tls-names "infravey.local 127.0.0.1"
