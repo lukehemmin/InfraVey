@@ -71,3 +71,50 @@ export interface EnrollmentTokenResponse {
   token: string;
   expires_at: string;
 }
+
+export type Role = 'owner' | 'administrator' | 'operator' | 'viewer';
+
+export interface Member {
+  id: string;
+  email: string;
+  role: Role;
+  disabled: boolean;
+  /** The signed-in user. */
+  self: boolean;
+  /** True when the signed-in user may change this member's role or status. */
+  manageable: boolean;
+}
+
+export interface MembersResponse {
+  items: Member[];
+  /** Roles the signed-in user may grant (always lower than their own). */
+  assignable_roles: Role[];
+}
+
+export interface Invitation {
+  id: string;
+  email: string;
+  role: Role;
+  created_at: string;
+  expires_at: string;
+  manageable: boolean;
+}
+
+export interface InvitationsResponse {
+  items: Invitation[];
+}
+
+export interface CreatedInvitation {
+  id: string;
+  email: string;
+  role: Role;
+  /** Single-use secret; shown once and never retrievable again. */
+  token: string;
+  expires_at: string;
+}
+
+export interface InvitationPreview {
+  email: string;
+  role: Role;
+  expires_at: string;
+}

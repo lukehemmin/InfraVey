@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { ApiError, clientApi } from '@/lib/client-api';
 import { formatDateTime } from '@/lib/format';
+import { roleName } from '@/lib/i18n';
 import type { AuthUser, EnrollmentTokenResponse, Locale, Theme } from '@/lib/types';
 import { usePreferences } from './preferences-provider';
 
@@ -64,7 +65,7 @@ export function SettingsView({ user }: { user: AuthUser }) {
             </div>
             <div className="flex justify-between gap-4 py-2.5">
               <dt className="text-[var(--text-secondary)]">{messages.roleLabel}</dt>
-              <dd className="font-medium text-[var(--text-primary)]">{user.role}</dd>
+              <dd className="font-medium text-[var(--text-primary)]">{roleName(messages, user.role)}</dd>
             </div>
             <div className="flex justify-between gap-4 py-2.5">
               <dt className="text-[var(--text-secondary)]">{messages.userIdLabel}</dt>

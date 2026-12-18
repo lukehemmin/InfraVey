@@ -60,8 +60,35 @@ func Allowed(role, permission string) bool {
 	switch permission {
 	case "nodes.read", "metrics.read":
 		return role == "owner" || role == "administrator" || role == "operator" || role == "viewer"
-	case "agents.manage", "audit.read":
+	case "agents.manage", "audit.read", "members.read", "members.manage":
 		return role == "owner" || role == "administrator"
 	}
 	return false
+}
+
+// Rank orders the fixed roles; 0 means unknown.
+func Rank(role string) int {
+	switch role {
+	case "owner":
+		return 4
+	case "administrator":
+		return 3
+	case "operator":
+		return 2
+	case "viewer":
+		return 1
+	}
+	return 0
+}
+
+// CanAssign reports whether actor may give role to a member or invitation.
+// Only strictly lower roles can be granted, so ownership is never handed out
+// and nobody can raise anyone to their own level.
+func CanAssign(actor, role string) bool {
+	return Allowed(actor, "members.manage") && Rank(role) > 0 && Rank(role) < Rank(actor)
+}
+
+// CanManage reports whether actor may change a member who holds target.
+func CanManage(actor, target string) bool {
+	return Allowed(actor, "members.manage") && Rank(target) > 0 && Rank(target) < Rank(actor)
 }

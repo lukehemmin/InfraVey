@@ -189,6 +189,92 @@ test('revoking the node credential locks the agent out', async () => {
   await agent.stop();
 });
 
+const viewer = { email: 'e2e-viewer@example.invalid', password: `e2e-${randomBytes(12).toString('hex')}` };
+let viewerPage: Page;
+
+test('an owner invites a viewer through a one-time link', async ({ browser }) => {
+  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Members' }).click();
+  await expect(page.getByRole('heading', { name: 'Members', level: 1 })).toBeVisible();
+  await page.getByLabel('Email').fill(viewer.email);
+  await page.getByLabel('Role', { exact: true }).selectOption('viewer');
+  await page.getByRole('button', { name: 'Create invitation link' }).click();
+  const link = (await page.getByTestId('invite-link').innerText()).trim();
+  expect(new URL(link).pathname).toBe('/invite');
+  expect(new URL(link).search).toBe('');
+  await expect(page.getByRole('list', { name: 'Pending invitations' })).toContainText(viewer.email);
+
+  viewerPage = await (await browser.newContext()).newPage();
+  viewerPage.on('console', (msg) => {
+    if (msg.type() === 'error' && !msg.text().startsWith('Failed to load resource')) consoleErrors.push(msg.text());
+  });
+  viewerPage.on('response', (res) => {
+    if (res.status() >= 400) failedResponses.push(`${res.status()} ${res.request().method()} ${new URL(res.url()).pathname}`);
+  });
+  viewerPage.on('pageerror', (err) => consoleErrors.push(err.message));
+  await viewerPage.goto(link);
+  await expect(viewerPage.getByText(/^Invited as Viewer\./)).toBeVisible();
+  // The secret leaves the address bar once it has been read.
+  await expect.poll(() => new URL(viewerPage.url()).hash).toBe('');
+  await expect(viewerPage.getByLabel('Email')).toHaveValue(viewer.email);
+  await viewerPage.getByLabel('Password', { exact: true }).fill(viewer.password);
+  await viewerPage.getByLabel('Confirm password').fill(viewer.password);
+  await viewerPage.getByRole('button', { name: 'Create account' }).click();
+  await expect(viewerPage).toHaveURL(/\/login\?invited=1$/);
+  await expect(viewerPage.getByText('Your account is ready.', { exact: false })).toBeVisible();
+
+  // The link is single-use.
+  const reused = await viewerPage.context().newPage();
+  await reused.goto(link);
+  await expect(reused.getByText(/invalid, already used, revoked or expired/)).toBeVisible();
+  await reused.close();
+});
+
+test('a viewer can read the fleet but sees no management actions', async () => {
+  await viewerPage.getByLabel('Email').fill(viewer.email);
+  await viewerPage.getByLabel('Password').fill(viewer.password);
+  await viewerPage.getByRole('button', { name: 'Sign in' }).click();
+  await expect(viewerPage.getByRole('heading', { name: 'Fleet overview' })).toBeVisible();
+  const nav = viewerPage.getByRole('navigation', { name: 'Primary' });
+  await expect(nav.getByRole('link', { name: 'Members' })).toHaveCount(0);
+
+  await nav.getByRole('link', { name: 'Nodes' }).click();
+  await viewerPage.getByRole('link', { name: nodeName }).click();
+  await expect(viewerPage.getByRole('heading', { name: nodeName })).toBeVisible();
+  await expect(viewerPage.getByRole('button', { name: 'Revoke node credential' })).toHaveCount(0);
+
+  await nav.getByRole('link', { name: 'Settings' }).click();
+  await expect(viewerPage.getByText('Your role has read-only access.', { exact: false })).toBeVisible();
+  await expect(viewerPage.getByRole('button', { name: 'Generate token' })).toHaveCount(0);
+  await expect(viewerPage.getByText('Viewer', { exact: true })).toBeVisible();
+
+  await viewerPage.goto('/members');
+  await expect(viewerPage.getByText('Only owners and administrators can manage members.')).toBeVisible();
+  // Settings does not poll, so no request is in flight when the account is disabled next.
+  await viewerPage.goto('/settings');
+});
+
+test('disabling a member signs them out at once', async () => {
+  await page.reload();
+  const row = page.getByRole('row', { name: new RegExp(viewer.email) });
+  await expect(row).toContainText('Active');
+  await expect(page.getByRole('row', { name: new RegExp(owner.email) }).getByRole('button')).toHaveCount(0);
+  page.once('dialog', (dialog) => dialog.accept());
+  await row.getByRole('button', { name: 'Disable' }).click();
+  await expect(row).toContainText('Disabled');
+
+  await viewerPage.reload();
+  await expect(viewerPage).toHaveURL(/\/login$/);
+  await viewerPage.getByLabel('Email').fill(viewer.email);
+  await viewerPage.getByLabel('Password').fill(viewer.password);
+  await viewerPage.getByRole('button', { name: 'Sign in' }).click();
+  await expect(viewerPage.locator('form').getByRole('alert')).toBeVisible();
+  await viewerPage.context().close();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+  await page.setViewportSize({ width: 1280, height: 900 });
+});
+
 test('the app serves an icon, so browsers do not log a favicon 404', async () => {
   const icon = await page.request.get('/icon.svg');
   expect(icon.status()).toBe(200);
@@ -204,6 +290,8 @@ test('signing out ends the session', async () => {
 
 test('no unexpected browser errors or failed requests occurred', () => {
   expect(consoleErrors).toEqual([]);
-  // Only the two rejections the tests provoke on purpose.
-  expect(failedResponses).toEqual(['403 POST /api/v1/setup', '401 POST /api/v1/auth/login']);
+  // Only the rejections the tests provoke on purpose: a wrong setup token, a
+  // wrong password and a disabled member's login. (The reused invitation link
+  // is opened in an untracked page; its rejection is asserted on screen.)
+  expect(failedResponses).toEqual(['403 POST /api/v1/setup', '401 POST /api/v1/auth/login', '401 POST /api/v1/auth/login']);
 });

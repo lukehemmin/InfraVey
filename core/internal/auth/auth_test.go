@@ -20,3 +20,32 @@ func TestPasswordAndPermissions(t *testing.T) {
 		t.Fatal("unexpected RBAC decision")
 	}
 }
+
+func TestRoleRanks(t *testing.T) {
+	cases := []struct {
+		actor, role string
+		want        bool
+	}{
+		{"owner", "administrator", true},
+		{"owner", "viewer", true},
+		{"owner", "owner", false},
+		{"administrator", "operator", true},
+		{"administrator", "administrator", false},
+		{"administrator", "owner", false},
+		{"operator", "viewer", false},
+		{"viewer", "viewer", false},
+		{"owner", "superuser", false},
+		{"", "viewer", false},
+	}
+	for _, c := range cases {
+		if got := CanAssign(c.actor, c.role); got != c.want {
+			t.Errorf("CanAssign(%q, %q) = %v, want %v", c.actor, c.role, got, c.want)
+		}
+		if got := CanManage(c.actor, c.role); got != c.want {
+			t.Errorf("CanManage(%q, %q) = %v, want %v", c.actor, c.role, got, c.want)
+		}
+	}
+	if !Allowed("administrator", "members.manage") || Allowed("operator", "members.manage") || Allowed("viewer", "members.read") {
+		t.Fatal("unexpected members permission decision")
+	}
+}

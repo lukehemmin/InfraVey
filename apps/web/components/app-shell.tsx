@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState } from 'react';
 import { ApiError, clientApi } from '@/lib/client-api';
+import { canManageMembers } from '@/lib/invite-link';
 import type { AuthUser, Locale, Theme } from '@/lib/types';
 import { PreferencesProvider, usePreferences } from './preferences-provider';
 
@@ -34,6 +35,7 @@ function AppShellInner({ user, children }: { user: AuthUser; children: React.Rea
   const navItems = [
     { href: '/', label: messages.navOverview, active: pathname === '/' },
     { href: '/nodes', label: messages.navNodes, active: pathname === '/nodes' || pathname.startsWith('/nodes/') },
+    ...(canManageMembers(user.role) ? [{ href: '/members', label: messages.navMembers, active: pathname === '/members' }] : []),
     { href: '/settings', label: messages.navSettings, active: pathname === '/settings' },
   ];
 
@@ -60,7 +62,7 @@ function AppShellInner({ user, children }: { user: AuthUser; children: React.Rea
             <Link href="/" className="text-base font-semibold tracking-tight text-[var(--text-primary)]">
               {messages.brand}
             </Link>
-            <nav aria-label="Primary" className="flex items-center gap-1">
+            <nav aria-label="Primary" className="flex flex-wrap items-center gap-1">
               {navItems.map((item) => (
                 <Link
                   key={item.href}
