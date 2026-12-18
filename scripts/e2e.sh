@@ -12,7 +12,7 @@ admin_url=${INFRAVEY_E2E_DATABASE_URL:?set INFRAVEY_E2E_DATABASE_URL to a dispos
 work=$(mktemp -d)
 pids=()
 db="infravey_e2e_$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
-# shellcheck disable=SC2317  # invoked through the EXIT trap
+# shellcheck disable=SC2317,SC2329  # invoked through the EXIT trap
 cleanup() {
   for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; wait "$p" 2>/dev/null || true; done
   psql "$admin_url" -qc "DROP DATABASE IF EXISTS $db WITH (FORCE)" >/dev/null 2>&1 || true
