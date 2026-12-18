@@ -62,6 +62,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Lint shell scripts
+        run: shellcheck -x deployments/*.sh deployments/agent/install.sh
       - name: Generate local deployment secrets and validate checks
         run: |
           ./deployments/init.sh --tls-names "infravey.local 127.0.0.1"

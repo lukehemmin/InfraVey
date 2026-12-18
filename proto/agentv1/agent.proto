@@ -4,6 +4,18 @@ option go_package = "infra.local/infravey/proto/agentv1";
 
 service AgentService {
   rpc Report(ReportRequest) returns (ReportResponse);
+  // Renew exchanges a CSR for a new client certificate. It must be called over
+  // an mTLS channel authenticated with the agent's current, active certificate.
+  rpc Renew(RenewRequest) returns (RenewResponse);
+}
+
+message RenewRequest {
+  string protocol_version = 1;
+  string csr_pem = 2;
+}
+
+message RenewResponse {
+  string certificate_pem = 1;
 }
 
 message ReportRequest {

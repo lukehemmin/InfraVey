@@ -21,6 +21,102 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type RenewRequest struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	ProtocolVersion string                 `protobuf:"bytes,1,opt,name=protocol_version,json=protocolVersion,proto3" json:"protocol_version,omitempty"`
+	CsrPem          string                 `protobuf:"bytes,2,opt,name=csr_pem,json=csrPem,proto3" json:"csr_pem,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *RenewRequest) Reset() {
+	*x = RenewRequest{}
+	mi := &file_proto_agentv1_agent_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RenewRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RenewRequest) ProtoMessage() {}
+
+func (x *RenewRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_agentv1_agent_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RenewRequest.ProtoReflect.Descriptor instead.
+func (*RenewRequest) Descriptor() ([]byte, []int) {
+	return file_proto_agentv1_agent_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *RenewRequest) GetProtocolVersion() string {
+	if x != nil {
+		return x.ProtocolVersion
+	}
+	return ""
+}
+
+func (x *RenewRequest) GetCsrPem() string {
+	if x != nil {
+		return x.CsrPem
+	}
+	return ""
+}
+
+type RenewResponse struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	CertificatePem string                 `protobuf:"bytes,1,opt,name=certificate_pem,json=certificatePem,proto3" json:"certificate_pem,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *RenewResponse) Reset() {
+	*x = RenewResponse{}
+	mi := &file_proto_agentv1_agent_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RenewResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RenewResponse) ProtoMessage() {}
+
+func (x *RenewResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_agentv1_agent_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RenewResponse.ProtoReflect.Descriptor instead.
+func (*RenewResponse) Descriptor() ([]byte, []int) {
+	return file_proto_agentv1_agent_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *RenewResponse) GetCertificatePem() string {
+	if x != nil {
+		return x.CertificatePem
+	}
+	return ""
+}
+
 type ReportRequest struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	ProtocolVersion string                 `protobuf:"bytes,1,opt,name=protocol_version,json=protocolVersion,proto3" json:"protocol_version,omitempty"`
@@ -35,7 +131,7 @@ type ReportRequest struct {
 
 func (x *ReportRequest) Reset() {
 	*x = ReportRequest{}
-	mi := &file_proto_agentv1_agent_proto_msgTypes[0]
+	mi := &file_proto_agentv1_agent_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -47,7 +143,7 @@ func (x *ReportRequest) String() string {
 func (*ReportRequest) ProtoMessage() {}
 
 func (x *ReportRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_agentv1_agent_proto_msgTypes[0]
+	mi := &file_proto_agentv1_agent_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -60,7 +156,7 @@ func (x *ReportRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportRequest.ProtoReflect.Descriptor instead.
 func (*ReportRequest) Descriptor() ([]byte, []int) {
-	return file_proto_agentv1_agent_proto_rawDescGZIP(), []int{0}
+	return file_proto_agentv1_agent_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *ReportRequest) GetProtocolVersion() string {
@@ -120,7 +216,7 @@ type Sample struct {
 
 func (x *Sample) Reset() {
 	*x = Sample{}
-	mi := &file_proto_agentv1_agent_proto_msgTypes[1]
+	mi := &file_proto_agentv1_agent_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -132,7 +228,7 @@ func (x *Sample) String() string {
 func (*Sample) ProtoMessage() {}
 
 func (x *Sample) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_agentv1_agent_proto_msgTypes[1]
+	mi := &file_proto_agentv1_agent_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -145,7 +241,7 @@ func (x *Sample) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Sample.ProtoReflect.Descriptor instead.
 func (*Sample) Descriptor() ([]byte, []int) {
-	return file_proto_agentv1_agent_proto_rawDescGZIP(), []int{1}
+	return file_proto_agentv1_agent_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *Sample) GetCpuPercent() float64 {
@@ -205,7 +301,7 @@ type ReportResponse struct {
 
 func (x *ReportResponse) Reset() {
 	*x = ReportResponse{}
-	mi := &file_proto_agentv1_agent_proto_msgTypes[2]
+	mi := &file_proto_agentv1_agent_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -217,7 +313,7 @@ func (x *ReportResponse) String() string {
 func (*ReportResponse) ProtoMessage() {}
 
 func (x *ReportResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_agentv1_agent_proto_msgTypes[2]
+	mi := &file_proto_agentv1_agent_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -230,14 +326,19 @@ func (x *ReportResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportResponse.ProtoReflect.Descriptor instead.
 func (*ReportResponse) Descriptor() ([]byte, []int) {
-	return file_proto_agentv1_agent_proto_rawDescGZIP(), []int{2}
+	return file_proto_agentv1_agent_proto_rawDescGZIP(), []int{4}
 }
 
 var File_proto_agentv1_agent_proto protoreflect.FileDescriptor
 
 const file_proto_agentv1_agent_proto_rawDesc = "" +
 	"\n" +
-	"\x19proto/agentv1/agent.proto\x12\x11infravey.agent.v1\"\xcb\x01\n" +
+	"\x19proto/agentv1/agent.proto\x12\x11infravey.agent.v1\"R\n" +
+	"\fRenewRequest\x12)\n" +
+	"\x10protocol_version\x18\x01 \x01(\tR\x0fprotocolVersion\x12\x17\n" +
+	"\acsr_pem\x18\x02 \x01(\tR\x06csrPem\"8\n" +
+	"\rRenewResponse\x12'\n" +
+	"\x0fcertificate_pem\x18\x01 \x01(\tR\x0ecertificatePem\"\xcb\x01\n" +
 	"\rReportRequest\x12)\n" +
 	"\x10protocol_version\x18\x01 \x01(\tR\x0fprotocolVersion\x12\x1a\n" +
 	"\bhostname\x18\x02 \x01(\tR\bhostname\x12\x0e\n" +
@@ -261,9 +362,10 @@ const file_proto_agentv1_agent_proto_rawDesc = "" +
 	"\x10_disk_used_bytesB\x13\n" +
 	"\x11_network_rx_bytesB\x13\n" +
 	"\x11_network_tx_bytes\"\x10\n" +
-	"\x0eReportResponse2]\n" +
+	"\x0eReportResponse2\xa9\x01\n" +
 	"\fAgentService\x12M\n" +
-	"\x06Report\x12 .infravey.agent.v1.ReportRequest\x1a!.infravey.agent.v1.ReportResponseB$Z\"infra.local/infravey/proto/agentv1b\x06proto3"
+	"\x06Report\x12 .infravey.agent.v1.ReportRequest\x1a!.infravey.agent.v1.ReportResponse\x12J\n" +
+	"\x05Renew\x12\x1f.infravey.agent.v1.RenewRequest\x1a .infravey.agent.v1.RenewResponseB$Z\"infra.local/infravey/proto/agentv1b\x06proto3"
 
 var (
 	file_proto_agentv1_agent_proto_rawDescOnce sync.Once
@@ -277,18 +379,22 @@ func file_proto_agentv1_agent_proto_rawDescGZIP() []byte {
 	return file_proto_agentv1_agent_proto_rawDescData
 }
 
-var file_proto_agentv1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
+var file_proto_agentv1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
 var file_proto_agentv1_agent_proto_goTypes = []any{
-	(*ReportRequest)(nil),  // 0: infravey.agent.v1.ReportRequest
-	(*Sample)(nil),         // 1: infravey.agent.v1.Sample
-	(*ReportResponse)(nil), // 2: infravey.agent.v1.ReportResponse
+	(*RenewRequest)(nil),   // 0: infravey.agent.v1.RenewRequest
+	(*RenewResponse)(nil),  // 1: infravey.agent.v1.RenewResponse
+	(*ReportRequest)(nil),  // 2: infravey.agent.v1.ReportRequest
+	(*Sample)(nil),         // 3: infravey.agent.v1.Sample
+	(*ReportResponse)(nil), // 4: infravey.agent.v1.ReportResponse
 }
 var file_proto_agentv1_agent_proto_depIdxs = []int32{
-	1, // 0: infravey.agent.v1.ReportRequest.sample:type_name -> infravey.agent.v1.Sample
-	0, // 1: infravey.agent.v1.AgentService.Report:input_type -> infravey.agent.v1.ReportRequest
-	2, // 2: infravey.agent.v1.AgentService.Report:output_type -> infravey.agent.v1.ReportResponse
-	2, // [2:3] is the sub-list for method output_type
-	1, // [1:2] is the sub-list for method input_type
+	3, // 0: infravey.agent.v1.ReportRequest.sample:type_name -> infravey.agent.v1.Sample
+	2, // 1: infravey.agent.v1.AgentService.Report:input_type -> infravey.agent.v1.ReportRequest
+	0, // 2: infravey.agent.v1.AgentService.Renew:input_type -> infravey.agent.v1.RenewRequest
+	4, // 3: infravey.agent.v1.AgentService.Report:output_type -> infravey.agent.v1.ReportResponse
+	1, // 4: infravey.agent.v1.AgentService.Renew:output_type -> infravey.agent.v1.RenewResponse
+	3, // [3:5] is the sub-list for method output_type
+	1, // [1:3] is the sub-list for method input_type
 	1, // [1:1] is the sub-list for extension type_name
 	1, // [1:1] is the sub-list for extension extendee
 	0, // [0:1] is the sub-list for field type_name
@@ -299,14 +405,14 @@ func file_proto_agentv1_agent_proto_init() {
 	if File_proto_agentv1_agent_proto != nil {
 		return
 	}
-	file_proto_agentv1_agent_proto_msgTypes[1].OneofWrappers = []any{}
+	file_proto_agentv1_agent_proto_msgTypes[3].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_agentv1_agent_proto_rawDesc), len(file_proto_agentv1_agent_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   3,
+			NumMessages:   5,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

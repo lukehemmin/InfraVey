@@ -35,6 +35,15 @@ func main() {
 	setupFile := os.Getenv("INFRAVEY_SETUP_TOKEN_FILE")
 	httpAddr := envOr("INFRAVEY_HTTP_ADDR", ":8080")
 	grpcAddr := envOr("INFRAVEY_GRPC_ADDR", ":9443")
+	certTTL := 365 * 24 * time.Hour
+	if v := os.Getenv("INFRAVEY_AGENT_CERT_TTL"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < 2*time.Minute || d > 825*24*time.Hour {
+			log.Error("INFRAVEY_AGENT_CERT_TTL must be a Go duration between 2m and 19800h (825 days)")
+			os.Exit(1)
+		}
+		certTTL = d
+	}
 
 	startupCtx, startupCancel := context.WithTimeout(ctx, 15*time.Second)
 	db, err := store.Open(startupCtx, dbURL)
@@ -55,14 +64,14 @@ func main() {
 		os.Exit(1)
 	}
 
-	restSrv, err := api.New(db, authority, api.Config{PublicOrigin: origin, SetupTokenFile: setupFile, Log: log})
+	restSrv, err := api.New(db, authority, api.Config{PublicOrigin: origin, SetupTokenFile: setupFile, AgentCertTTL: certTTL, Log: log})
 	if err != nil {
 		log.Error("API init failed", "err", err)
 		os.Exit(1)
 	}
 	httpSrv := &http.Server{Addr: httpAddr, Handler: restSrv.Router(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10}
 
-	reports := ingest.New(db)
+	reports := ingest.New(db, ingest.Config{CA: authority, CertTTL: certTTL})
 	tlsCfg := &tls.Config{
 		VerifyConnection: reports.VerifyConnection,
 		Certificates:     []tls.Certificate{srvCert},

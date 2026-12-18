@@ -23,6 +23,13 @@ const usage = `Usage:
 --ca replaces system server trust roots for the selected command.
 Enrollment also accepts --token, but its value can be visible in process listings.
 The state directory defaults to /var/lib/infravey-agent.
+
+Defaults can be set in the environment (flags take precedence):
+  INFRAVEY_AGENT_SERVER, INFRAVEY_AGENT_ADDRESS, INFRAVEY_AGENT_CA, INFRAVEY_AGENT_STATE_DIR
+Tokens are never read from the environment.
+
+run renews its certificate automatically when less than a third of its
+lifetime remains and reconnects with the renewed certificate.
 `
 
 func main() {
@@ -42,16 +49,16 @@ func cli(ctx context.Context, args []string, out io.Writer, logger *log.Logger) 
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	flags.SetOutput(io.Discard) // Flag errors can contain credentials from malformed options.
-	stateDir := flags.String("state-dir", defaultStateDir, "")
-	ca := flags.String("ca", "", "")
+	stateDir := flags.String("state-dir", envOr("INFRAVEY_AGENT_STATE_DIR", defaultStateDir), "")
+	ca := flags.String("ca", os.Getenv("INFRAVEY_AGENT_CA"), "")
 	var server, token, tokenFile, address *string
 	switch args[0] {
 	case "enroll":
-		server = flags.String("server", "", "")
+		server = flags.String("server", os.Getenv("INFRAVEY_AGENT_SERVER"), "")
 		token = flags.String("token", "", "")
 		tokenFile = flags.String("token-file", "", "")
 	case "run":
-		address = flags.String("address", "", "")
+		address = flags.String("address", os.Getenv("INFRAVEY_AGENT_ADDRESS"), "")
 	default:
 		return errors.New("unknown command; see --help")
 	}
@@ -82,4 +89,11 @@ func cli(ctx context.Context, args []string, out io.Writer, logger *log.Logger) 
 		return nil
 	}
 	return run(ctx, *address, *ca, *stateDir, logger.Printf)
+}
+
+func envOr(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
 }

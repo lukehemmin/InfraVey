@@ -1,0 +1,50 @@
+# InfraVey Linux agent: read-only telemetry over outbound mTLS.
+# Installed by deployments/agent/install.sh; settings live in agent.env.
+[Unit]
+Description=InfraVey agent (read-only telemetry)
+Documentation=https://github.com/lukehemmin/InfraVey/blob/main/Docs/DEPLOYMENT.md
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=infravey-agent
+Group=infravey-agent
+EnvironmentFile=/etc/infravey-agent/agent.env
+ExecStart=/usr/local/bin/infravey-agent run
+Restart=on-failure
+RestartSec=10s
+
+# Identity (certificate and key) is kept here and rewritten on renewal.
+StateDirectory=infravey-agent
+StateDirectoryMode=0700
+UMask=0077
+
+# The agent only reads /proc and filesystem usage and connects outbound.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+MemoryMax=128M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

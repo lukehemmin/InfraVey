@@ -71,3 +71,23 @@ test('sortSamplesChronologically orders unsorted samples ascending', () => {
   assert.equal(computeNiceMax(340, false), 500);
   assert.equal(computeNiceMax(12, true), 100);
 });
+
+test('credentialState flags revoked, missing and soon-expiring agent certificates', async () => {
+  const { credentialState } = await import('../lib/format.ts');
+  const now = Date.parse('2026-12-18T00:00:00Z');
+  const day = 86_400_000;
+  const at = (ms) => new Date(ms).toISOString();
+  assert.equal(credentialState(null, now), 'none');
+  assert.equal(credentialState({ revoked: true, certificate_expires_at: null }, now), 'revoked');
+  assert.equal(credentialState({ revoked: false, certificate_expires_at: null }, now), 'inactive');
+  assert.equal(credentialState({ revoked: false, certificate_expires_at: at(now - 1) }, now), 'inactive');
+  assert.equal(credentialState({ revoked: false, certificate_expires_at: at(now + 29 * day) }, now), 'expiring');
+  assert.equal(credentialState({ revoked: false, certificate_expires_at: at(now + 200 * day) }, now), 'valid');
+});
+
+test('formatDate includes the year so far-off expiry dates are unambiguous', async () => {
+  const { formatDate } = await import('../lib/format.ts');
+  assert.match(formatDate('2027-12-18T11:45:30Z', 'en'), /2027/);
+  assert.match(formatDate('2027-12-18T11:45:30Z', 'ko'), /2027/);
+  assert.equal(formatDate(null, 'en'), '—');
+});

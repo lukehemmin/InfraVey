@@ -9,8 +9,15 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-//go:embed 001_initial.sql
-var initial string
+var (
+	//go:embed 001_initial.sql
+	migration001 string
+	//go:embed 002_agent_certificates.sql
+	migration002 string
+)
+
+// migrations are applied in order; never edit or reorder an applied entry.
+var migrations = []string{migration001, migration002}
 
 func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(url)
@@ -32,6 +39,11 @@ func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 }
 
 func migrate(ctx context.Context, db *pgxpool.Pool) error {
+	return migrateTo(ctx, db, len(migrations))
+}
+
+// migrateTo applies pending migrations up to target in one transaction.
+func migrateTo(ctx context.Context, db *pgxpool.Pool, target int) error {
 	tx, err := db.Begin(ctx)
 	if err != nil {
 		return err
@@ -41,15 +53,18 @@ func migrate(ctx context.Context, db *pgxpool.Pool) error {
  CREATE TABLE IF NOT EXISTS schema_migrations(version integer PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())`, pgx.QueryExecModeSimpleProtocol); err != nil {
 		return err
 	}
-	var applied bool
-	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version=1)`).Scan(&applied); err != nil {
+	var current int
+	if err = tx.QueryRow(ctx, `SELECT COALESCE(max(version), 0) FROM schema_migrations`).Scan(&current); err != nil {
 		return err
 	}
-	if !applied {
-		if _, err = tx.Exec(ctx, initial, pgx.QueryExecModeSimpleProtocol); err != nil {
-			return err
+	if current > len(migrations) {
+		return fmt.Errorf("database schema version %d is newer than this Core build supports (%d)", current, len(migrations))
+	}
+	for version := current + 1; version <= target; version++ {
+		if _, err = tx.Exec(ctx, migrations[version-1], pgx.QueryExecModeSimpleProtocol); err != nil {
+			return fmt.Errorf("apply migration %d: %w", version, err)
 		}
-		if _, err = tx.Exec(ctx, `INSERT INTO schema_migrations(version) VALUES (1)`); err != nil {
+		if _, err = tx.Exec(ctx, `INSERT INTO schema_migrations(version) VALUES ($1)`, version); err != nil {
 			return err
 		}
 	}

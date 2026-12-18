@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -33,18 +34,42 @@ func run(ctx context.Context, address, caFile, stateDir string, logf func(string
 	if err != nil {
 		return err
 	}
-	identity, err := loadIdentity(stateDir)
-	if err != nil {
-		return err
-	}
 	hostname, err := os.Hostname()
 	if err != nil || hostname == "" {
 		return errors.New("could not determine hostname")
 	}
-	conn, err := grpc.NewClient("dns:///"+address,
+	collector := newCollector() // Shared across sessions so CPU deltas survive reconnects.
+	for {
+		err := runSession(ctx, sessionConfig{
+			address: address, serverName: serverName, roots: roots, stateDir: stateDir,
+			hostname: hostname, collector: collector, logf: logf,
+		})
+		if !errors.Is(err, errRenewed) {
+			return err
+		}
+		logf("certificate renewed; reconnecting with the new certificate")
+	}
+}
+
+type sessionConfig struct {
+	address, serverName, stateDir, hostname string
+	roots                                   *x509.CertPool
+	collector                               *collector
+	logf                                    func(string, ...any)
+}
+
+// runSession reports with the identity persisted at start. It returns
+// errRenewed after a renewal so the caller reconnects with the new
+// certificate; the old one stops authenticating once the new one is used.
+func runSession(ctx context.Context, cfg sessionConfig) error {
+	state, identity, err := loadState(cfg.stateDir)
+	if err != nil {
+		return err
+	}
+	conn, err := grpc.NewClient("dns:///"+cfg.address,
 		grpc.WithTransportCredentials(credentials.NewTLS(&tls.Config{
-			Certificates: []tls.Certificate{identity}, RootCAs: roots,
-			ServerName: serverName, MinVersion: tls.VersionTLS12,
+			Certificates: []tls.Certificate{identity}, RootCAs: cfg.roots,
+			ServerName: cfg.serverName, MinVersion: tls.VersionTLS12,
 		})),
 		grpc.WithDisableServiceConfig(), grpc.WithDisableRetry(),
 		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(64<<10)),
@@ -53,18 +78,44 @@ func run(ctx context.Context, address, caFile, stateDir string, logf func(string
 		return fmt.Errorf("create gRPC client: %w", err)
 	}
 	defer conn.Close()
-	collector := newCollector()
 	client := agentv1.NewAgentServiceClient(conn)
-	return reportLoop(ctx, loopConfig{
+
+	sessionCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	renewResult := make(chan error, 1)
+	go func() {
+		err := renewLoop(sessionCtx, renewConfig{
+			leaf: identity.Leaf, now: time.Now, logf: cfg.logf,
+			// Scale with the lifetime so short-lived certificates are also renewed in time.
+			checkEvery: min(time.Hour, lifetime(identity.Leaf)/20),
+			retryEvery: min(15*time.Minute, lifetime(identity.Leaf)/20),
+			renew: func(ctx context.Context) error {
+				return renewCertificate(ctx, state, identity.Leaf, cfg.stateDir, func(ctx context.Context, csrPEM string) (string, error) {
+					resp, err := client.Renew(ctx, &agentv1.RenewRequest{ProtocolVersion: protocolVersion, CsrPem: csrPEM})
+					return resp.GetCertificatePem(), err
+				})
+			},
+		})
+		renewResult <- err
+		if err != nil {
+			cancel() // Stop reporting so the caller reconnects.
+		}
+	}()
+	reportErr := reportLoop(sessionCtx, loopConfig{
 		heartbeatEvery: 10 * time.Second, sampleEvery: 5 * time.Second, timeout: 3 * time.Second,
 		retryMin: time.Second, retryMax: 30 * time.Second, jitter: rand.Float64,
-		hostname: hostname, os: runtime.GOOS, arch: runtime.GOARCH, logf: logf,
-		sample: collector.sample,
+		hostname: cfg.hostname, os: runtime.GOOS, arch: runtime.GOARCH, logf: cfg.logf,
+		sample: cfg.collector.sample,
 		report: func(ctx context.Context, req *agentv1.ReportRequest) error {
 			_, err := client.Report(ctx, req)
 			return err
 		},
 	})
+	cancel()
+	if renewErr := <-renewResult; renewErr != nil && ctx.Err() == nil {
+		return renewErr
+	}
+	return reportErr
 }
 
 func serverNameFor(address string) (string, error) {

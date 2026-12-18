@@ -146,7 +146,7 @@ func TestPhase1Integration(t *testing.T) {
 
 	// Start gRPC ingest server with mTLS and report metrics.
 	srvCert, srvPool := selfSignedServer(t)
-	reports := ingest.New(db)
+	reports := ingest.New(db, ingest.Config{CA: authority})
 	gSrv := grpc.NewServer(grpc.Creds(credentials.NewTLS(&tls.Config{
 		Certificates: []tls.Certificate{srvCert}, ClientCAs: authority.Pool(), ClientAuth: tls.RequireAndVerifyClientCert, MinVersion: tls.VersionTLS13,
 		VerifyConnection: reports.VerifyConnection,
@@ -156,20 +156,25 @@ func TestPhase1Integration(t *testing.T) {
 	go gSrv.Serve(lis)
 	defer gSrv.Stop()
 
-	keyDER, _ := x509.MarshalECPrivateKey(agentKey)
-	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
-	clientCert, err := tls.X509KeyPair([]byte(agentCertPEM), keyPEM)
-	if err != nil {
-		t.Fatalf("client pair: %v", err)
+	dial := func(certPEM string, key *ecdsa.PrivateKey) agentv1.AgentServiceClient {
+		t.Helper()
+		keyDER, _ := x509.MarshalECPrivateKey(key)
+		keyPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
+		clientCert, err := tls.X509KeyPair([]byte(certPEM), keyPEM)
+		if err != nil {
+			t.Fatalf("client pair: %v", err)
+		}
+		conn, err := grpc.NewClient(lis.Addr().String(), grpc.WithTransportCredentials(credentials.NewTLS(&tls.Config{
+			Certificates: []tls.Certificate{clientCert}, RootCAs: srvPool, ServerName: "127.0.0.1", MinVersion: tls.VersionTLS13,
+		})))
+		if err != nil {
+			t.Fatalf("grpc dial: %v", err)
+		}
+		t.Cleanup(func() { conn.Close() })
+		return agentv1.NewAgentServiceClient(conn)
 	}
-	conn, err := grpc.NewClient(lis.Addr().String(), grpc.WithTransportCredentials(credentials.NewTLS(&tls.Config{
-		Certificates: []tls.Certificate{clientCert}, RootCAs: srvPool, ServerName: "127.0.0.1", MinVersion: tls.VersionTLS13,
-	})))
-	if err != nil {
-		t.Fatalf("grpc dial: %v", err)
-	}
-	defer conn.Close()
-	gClient := agentv1.NewAgentServiceClient(conn)
+	heartbeat := &agentv1.ReportRequest{ProtocolVersion: "1", Hostname: "host-1", Os: "linux", Arch: "amd64", Heartbeat: true}
+	gClient := dial(agentCertPEM, agentKey)
 	cpu := 42.5
 	memTotal, memUsed := uint64(8192), uint64(4096)
 	if _, err = gClient.Report(ctx, &agentv1.ReportRequest{
@@ -238,13 +243,68 @@ func TestPhase1Integration(t *testing.T) {
 		t.Fatalf("metrics did not persist: count=%d err=%v", count, err)
 	}
 
-	// Revoke agent and verify mTLS call is rejected.
+	// Certificate renewal over the authenticated channel.
+	newCSR := func(key *ecdsa.PrivateKey) string {
+		der, _ := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{Subject: pkix.Name{CommonName: "renew"}}, key)
+		return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: der}))
+	}
+	renewKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if _, err := gClient.Renew(ctx, &agentv1.RenewRequest{ProtocolVersion: "1", CsrPem: newCSR(renewKey)}); status.Code(err) != codes.ResourceExhausted {
+		t.Fatalf("expected ResourceExhausted right after enrollment, got %v", err)
+	}
+	if _, err := db.Exec(ctx, `UPDATE agent_certificates SET created_at = now() - interval '1 hour'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gClient.Renew(ctx, &agentv1.RenewRequest{ProtocolVersion: "1", CsrPem: newCSR(agentKey)}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("expected InvalidArgument when reusing the current key, got %v", err)
+	}
+	renewed, err := gClient.Renew(ctx, &agentv1.RenewRequest{ProtocolVersion: "1", CsrPem: newCSR(renewKey)})
+	if err != nil {
+		t.Fatalf("Renew failed: %v", err)
+	}
+	// Until the new certificate is used, the old one keeps working.
+	if _, err := gClient.Report(ctx, heartbeat); err != nil {
+		t.Fatalf("old certificate should stay valid before the renewed one is used: %v", err)
+	}
+	renewedClient := dial(renewed.GetCertificatePem(), renewKey)
+	if _, err := renewedClient.Report(ctx, heartbeat); err != nil {
+		t.Fatalf("Report with renewed certificate failed: %v", err)
+	}
+	if _, err := gClient.Report(ctx, heartbeat); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("expected old certificate to be superseded after first use of the renewed one, got %v", err)
+	}
+	var nodeAgent struct {
+		Agent *struct {
+			Revoked              bool    `json:"revoked"`
+			CertificateExpiresAt *string `json:"certificate_expires_at"`
+		} `json:"agent"`
+	}
+	nr, _ := client.Get(ts.URL + "/api/v1/nodes/" + nodes.Items[0].ID)
+	_ = json.NewDecoder(nr.Body).Decode(&nodeAgent)
+	nr.Body.Close()
+	if nodeAgent.Agent == nil || nodeAgent.Agent.Revoked || nodeAgent.Agent.CertificateExpiresAt == nil {
+		t.Fatalf("expected active agent certificate expiry on node, got %+v", nodeAgent.Agent)
+	}
+	for _, bad := range []string{"/api/v1/nodes/not-a-uuid", "/api/v1/nodes/not-a-uuid/metrics", "/api/v1/nodes?cursor=bad"} {
+		res, err := client.Get(ts.URL + bad)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != 404 && res.StatusCode != 400 {
+			t.Fatalf("%s: expected 400/404 for malformed id, got %d", bad, res.StatusCode)
+		}
+	}
+
+	// Revoke agent and verify every certificate of it is rejected.
 	if rev := post("/api/v1/agents/"+nodes.Items[0].ID+"/revoke", map[string]string{}, true); rev.StatusCode != 204 {
 		t.Fatalf("expected 204 on revoke, got %d", rev.StatusCode)
 	}
-	_, err = gClient.Report(ctx, &agentv1.ReportRequest{ProtocolVersion: "1", Hostname: "host-1", Os: "linux", Arch: "amd64", Heartbeat: true})
-	if status.Code(err) != codes.Unauthenticated {
+	if _, err = renewedClient.Report(ctx, heartbeat); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("expected Unauthenticated after revoke, got %v", err)
+	}
+	if _, err = renewedClient.Renew(ctx, &agentv1.RenewRequest{ProtocolVersion: "1", CsrPem: newCSR(agentKey)}); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("expected revoked agent to be unable to renew, got %v", err)
 	}
 }
 

@@ -5,16 +5,42 @@ import { useCallback, useMemo, useState } from 'react';
 import { ApiError, clientApi } from '@/lib/client-api';
 import {
   computeUsagePercent,
+  credentialState,
   formatBytes,
+  formatDate,
   formatDateTime,
   formatPercent,
   sortSamplesChronologically,
   type SeriesPoint,
 } from '@/lib/format';
-import type { MetricSample, MetricsResponse, NodeItem } from '@/lib/types';
+import type { Messages } from '@/lib/i18n';
+import type { Locale, MetricSample, MetricsResponse, NodeItem } from '@/lib/types';
 import { MetricChart } from './metric-chart';
 import { usePreferences } from './preferences-provider';
 import { StatusBadge } from './status-badge';
+
+/** Agent certificate status; the warning states use an icon and text, not color alone. */
+function CredentialLine({ node, locale, messages }: { node: NodeItem; locale: Locale; messages: Messages }) {
+  // Reference time fixed at mount; the 30-day warning window makes refresh precision irrelevant.
+  const [nowMs] = useState(() => Date.now());
+  const state = credentialState(node.agent, nowMs);
+  if (state === 'none') return null;
+  const expires = node.agent?.certificate_expires_at ?? null;
+  const warn = state !== 'valid';
+  let text: string;
+  if (state === 'revoked') text = messages.certRevoked;
+  else if (state === 'inactive') text = messages.certInactive;
+  else text = (state === 'expiring' ? messages.certExpiringSoon : messages.certValidUntil).replace('{date}', formatDate(expires, locale));
+  return (
+    <p
+      role={warn ? 'status' : undefined}
+      className={`break-keep text-xs ${warn ? 'font-medium text-[var(--status-critical)]' : 'text-[var(--text-secondary)]'}`}
+    >
+      {warn ? <span aria-hidden="true">⚠ </span> : null}
+      {messages.agentCertificate}: <span className="tabular-nums">{text}</span>
+    </p>
+  );
+}
 
 const WINDOWS = [5, 15, 60, 360] as const;
 type WindowMinutes = (typeof WINDOWS)[number];
@@ -131,6 +157,7 @@ export function NodeDetailView({
               {node.last_seen_at ? formatDateTime(node.last_seen_at, locale) : messages.neverSeen}
             </span>
           </p>
+          <CredentialLine node={node} locale={locale} messages={messages} />
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

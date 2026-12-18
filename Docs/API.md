@@ -9,12 +9,14 @@
 | `POST /auth/login` | `{email,password}` → `204`와 보안 세션 쿠키 |
 | `POST /auth/logout` | 세션 만료·쿠키 삭제 → `204` |
 | `GET /auth/me` | 현재 사용자·조직·역할 |
-| `GET /nodes` | `{items,next_cursor}`, 선택적 `limit`, `cursor` |
-| `GET /nodes/{id}` | 조직 범위 내 서버 식별 정보 및 온라인 여부 |
+| `GET /nodes` | `{items,next_cursor}`, 선택적 `limit`, `cursor` (잘못된 cursor는 `400`) |
+| `GET /nodes/{id}` | 조직 범위 내 서버 식별 정보, 온라인 여부, `agent` (아래) |
 | `GET /nodes/{id}/metrics` | `{items}`. `minutes` 기본 15, 최대 1440. 최근 최대 2,000점, 시간 오름차순, 미수집 항목 `null` |
 | `POST /agents/enrollment-tokens` | `{name}` → `201 {token,expires_at}` (관리자) |
 | `POST /agents/enroll` | `{token,csr_pem}` → `{agent_id,certificate_pem,ca_pem}`; 브라우저 세션 대신 일회용 토큰 사용 |
 | `POST /agents/{id}/revoke` | 조직 내 Agent 또는 노드 ID로 폐기 → `204` (관리자) |
 | `GET /audit-logs` | 조직 범위 `{items}`, 선택적 `limit` (관리자) |
+
+노드 항목의 `agent`는 Agent가 없으면 `null`이고, 있으면 `{"revoked": bool, "certificate_expires_at": string|null}`이다. `certificate_expires_at`은 현재 유효한 인증서 중 가장 늦은 만료 시각이며, 폐기되었거나 유효한 인증서가 없으면 `null`이다. 잘못된 형식의 노드 ID는 DB 조회 없이 `404`를 반환한다.
 
 Core 내부 `GET /healthz`는 DB 연결 상태를 확인한다. OpenAPI 자동 생성 및 고급 쿼리 기능은 후속 작업이다.

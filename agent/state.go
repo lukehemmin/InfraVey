@@ -54,7 +54,7 @@ func (s enrollmentState) identity() (tls.Certificate, error) {
 	if _, err := leaf.Verify(x509.VerifyOptions{
 		Roots: roots, Intermediates: intermediates, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
 	}); err != nil {
-		return tls.Certificate{}, errors.New("agent certificate is not currently valid for client authentication under the enrollment CA")
+		return tls.Certificate{}, errors.New("agent certificate is not currently valid for client authentication under the enrollment CA; if it expired, revoke this agent and re-enroll")
 	}
 	cert.Leaf = leaf
 	return cert, nil
@@ -138,26 +138,43 @@ func saveState(root *os.Root, s enrollmentState) error {
 }
 
 func loadIdentity(path string) (tls.Certificate, error) {
+	_, cert, err := loadState(path)
+	return cert, err
+}
+
+// loadState reads and validates the persisted identity.
+func loadState(path string) (enrollmentState, tls.Certificate, error) {
+	var s enrollmentState
 	root, err := openStateDir(path, false)
 	if err != nil {
-		return tls.Certificate{}, err
+		return s, tls.Certificate{}, err
 	}
 	defer root.Close()
 	f, err := root.OpenFile(stateName, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return tls.Certificate{}, fmt.Errorf("open agent identity (enroll first): %w", err)
+		return s, tls.Certificate{}, fmt.Errorf("open agent identity (enroll first): %w", err)
 	}
 	defer f.Close()
 	if err := checkPrivateFile(f); err != nil {
-		return tls.Certificate{}, fmt.Errorf("unsafe agent identity file: %w", err)
+		return s, tls.Certificate{}, fmt.Errorf("unsafe agent identity file: %w", err)
 	}
 	data, err := io.ReadAll(io.LimitReader(f, maxStateBytes+1))
 	if err != nil || len(data) > maxStateBytes {
-		return tls.Certificate{}, errors.New("could not read agent identity or it exceeds the size limit")
+		return s, tls.Certificate{}, errors.New("could not read agent identity or it exceeds the size limit")
 	}
-	var s enrollmentState
 	if err := json.Unmarshal(data, &s); err != nil {
-		return tls.Certificate{}, errors.New("invalid agent identity file")
+		return s, tls.Certificate{}, errors.New("invalid agent identity file")
 	}
-	return s.identity()
+	cert, err := s.identity()
+	return s, cert, err
+}
+
+// storeState atomically replaces the persisted identity.
+func storeState(path string, s enrollmentState) error {
+	root, err := openStateDir(path, false)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return saveState(root, s)
 }
