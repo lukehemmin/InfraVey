@@ -104,6 +104,7 @@ export interface Messages {
   preferencesSubtitle: string;
   errorSetupUnavailable: string;
   errorUnexpected: string;
+  autoRefreshFailed: string;
   nodeNotFound: string;
   latestSummary: string;
   textureLabel: string;
@@ -213,6 +214,7 @@ const en: Messages = {
   preferencesSubtitle: 'Stored in browser cookies so server renders match your language and theme.',
   errorSetupUnavailable: 'Unable to reach the core API right now.',
   errorUnexpected: 'Request failed.',
+  autoRefreshFailed: 'Automatic refresh failed: {error} The data shown may be out of date; retrying.',
   nodeNotFound: 'This node could not be loaded or does not exist.',
   latestSummary: 'Latest telemetry summary',
   textureLabel: 'Accessible lines pattern',
@@ -322,6 +324,7 @@ const ko: Messages = {
   preferencesSubtitle: '언어와 테마를 쿠키에 저장해 서버 렌더링과 동기화합니다.',
   errorSetupUnavailable: '현재 Core API에 연결할 수 없습니다.',
   errorUnexpected: '요청 처리에 실패했습니다.',
+  autoRefreshFailed: '자동 새로고침 실패: {error} 표시된 정보가 최신이 아닐 수 있으며 계속 다시 시도합니다.',
   nodeNotFound: '노드를 불러올 수 없거나 존재하지 않습니다.',
   latestSummary: '최신 메트릭 요약',
   textureLabel: '접근성 빗금 패턴',

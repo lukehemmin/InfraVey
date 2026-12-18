@@ -118,12 +118,14 @@ func (s *Server) Report(ctx context.Context, req *agentv1.ReportRequest) (*agent
 		return nil, status.Error(codes.Unavailable, "database unavailable")
 	}
 	// The first report with a renewed certificate proves the agent persisted
-	// it, so every other certificate of this agent stops authenticating.
+	// it, so older certificates of this agent stop authenticating. Newer ones
+	// stay: an enrollment certificate may be used for the first time after a
+	// renewal already issued its replacement, which must remain valid.
 	if _, err = tx.Exec(ctx, `WITH used AS (
 	   UPDATE agent_certificates SET first_used_at = now()
-	   WHERE fingerprint = $1 AND first_used_at IS NULL RETURNING agent_id)
+	   WHERE fingerprint = $1 AND first_used_at IS NULL RETURNING agent_id, created_at)
 	 UPDATE agent_certificates c SET superseded_at = now() FROM used
-	 WHERE c.agent_id = used.agent_id AND c.fingerprint <> $1 AND c.superseded_at IS NULL`, fp[:]); err != nil {
+	 WHERE c.agent_id = used.agent_id AND c.created_at < used.created_at AND c.superseded_at IS NULL`, fp[:]); err != nil {
 		return nil, status.Error(codes.Internal, "database error")
 	}
 	if _, err = tx.Exec(ctx, `UPDATE nodes SET hostname=$2, os=$3, arch=$4, last_seen_at=now() WHERE organization_id=$1 AND id=$5`,
