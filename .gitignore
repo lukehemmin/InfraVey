@@ -12,3 +12,5 @@ node_modules/
 .next/
 next-env.d.ts
 *.tsbuildinfo
+/apps/web/playwright-report/
+/apps/web/test-results/

@@ -13,6 +13,8 @@ npm run typecheck
 npm test
 npm run build
 npm run test:standalone
+# 일회용 PostgreSQL이 있을 때: 브라우저 E2E (TESTING.md 참고)
+INFRAVEY_E2E_DATABASE_URL=postgres://… ../../scripts/e2e.sh
 ```
 
 Go 프로토콜 파일은 저장소에 포함되어 빌드에 `protoc`이 필요하지 않다. 스키마를 변경할 때는 `protoc`과 `protoc-gen-go@v1.36.12`, `protoc-gen-go-grpc@v1.6.2`를 설치한 뒤 루트에서 실행한다.
