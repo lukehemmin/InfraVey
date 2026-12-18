@@ -1,30 +1,38 @@
 # 개발 진척
 
-**현재 단계:** Phase 1 — Foundation & MVP 진행 중 (2026-12-18)
+**현재 단계:** Phase 1 — Foundation & MVP 진행 중 (2026-12-18 기준)
 
 ## 완료 및 확인된 기능
 
 - 모노레포: Go Core·Linux Agent·Protobuf, Next.js Web, Compose/Caddy 배포와 `Docs/`.
-- Core: PostgreSQL 마이그레이션, 설치 토큰 기반 최초 소유자 생성, Argon2id 로그인 및 HttpOnly 세션, 고정 RBAC, 조직 범위 서버·메트릭 조회, 일회용 등록 토큰, CSR 기반 독립 Agent 인증서, mTLS 수집 및 폐기, 기본 감사 로그, 24시간 원본 보존.
-- Agent: 아웃바운드 HTTPS 등록 및 gRPC mTLS, 5초 메트릭·10초 Heartbeat, 지터 백오프 재연결. 수집 실패 항목은 0이 아닌 `null`이다.
-- Web: 실제 API를 사용하는 설치·로그인·개요·서버 목록·상세 그래프·등록·설정 화면, 영어/한국어, Light/Dark/System 테마.
+- Core: 번호 순 PostgreSQL 마이그레이션, 설치 토큰 기반 최초 소유자 생성, Argon2id 로그인 및 HttpOnly 세션, 고정 RBAC, 조직 범위 서버·메트릭 조회, 일회용 등록 토큰, CSR 기반 독립 Agent 인증서, mTLS 수집 및 폐기, 기본 감사 로그, 24시간 원본 보존.
+- **Agent 인증서 자동 갱신 (2026-12-18):** `Renew` RPC, 인증서별 상태 테이블(마이그레이션 002), 새 인증서 첫 사용 시 이전 인증서 대체, 새 키 요구, 재요청 간격 제한, `INFRAVEY_AGENT_CERT_TTL` 설정.
+- Agent: 아웃바운드 HTTPS 등록 및 gRPC mTLS, 5초 메트릭·10초 Heartbeat, 지터 백오프 재연결, 수명 1/3 남았을 때 자동 갱신 후 재연결. 수집 실패 항목은 0이 아닌 `null`이다. 환경 변수(`INFRAVEY_AGENT_*`)로 기본값 설정 가능.
+- **systemd 설치 (2026-12-18):** `deployments/agent/install.sh`(전용 시스템 계정 생성·등록·서비스 시작·재설치·제거)와 하드닝된 `infravey-agent.service`.
+- Web: 실제 API를 사용하는 설치·로그인·개요·서버 목록·상세 그래프·등록·설정 화면, 영어/한국어, Light/Dark/System 테마. 노드 상세에 Agent 인증서 만료일과 폐기·만료 임박(30일)·무효 경고 표시.
 
 ## 실제 테스트 결과
 
-- `go test -race`를 PostgreSQL 16 임시 DB로 실행: 설치 토큰·Origin 보호, 최초 설정 1회, 로그인, viewer 권한 거부, 등록 토큰 재사용·만료 거부, 메트릭 저장, 조직 격리, 마이그레이션 재실행, 폐기된 Agent mTLS 거부가 통과했다.
-- 실제 Linux 프로세스 스모크: 임시 PostgreSQL + Core 바이너리 + Next standalone + 로컬 HTTPS 프록시 + Agent 바이너리를 사용했다. 생성된 TLS CA로 등록했고 실제 Linux 메트릭 2건 저장, Agent 정지 후 30초 뒤 오프라인, 재시작 후 같은 서버 온라인, Core 재시작 후 데이터·세션 보존을 확인했다.
-- Web: `npm run lint`, `npm run typecheck`, `npm run build`, `npm test`(4개), `npm run test:standalone`(모의 Core 대상 프록시·리다이렉트·64 KiB 본문 제한)이 통과했다. 실제 Core·Agent에 연결한 headless Chrome에서 로그인, 4개 그래프, 다크 모드, 한국어, 390px 폭을 확인했다.
-- `go vet ./...`, `go build -mod=readonly ./...`, Linux ARM64 Agent 크로스 빌드가 통과했다. 배포 초기화 스크립트의 인증서 생성·재실행 보존은 실제로 실행했다.
+- `go test -race`를 PostgreSQL 16 임시 DB로 실행해 통과:
+  - 설치 토큰·Origin 보호, 최초 설정 1회, 로그인, viewer 권한 거부, 등록 토큰 재사용·만료 거부, 메트릭 저장, 조직 격리, 마이그레이션 재실행, 폐기된 Agent mTLS 거부
+  - 갱신: 등록 직후 재요청 거부(`ResourceExhausted`), 기존 키 재사용 거부, 새 인증서 사용 전에는 이전 인증서 유지, 사용 후 이전 인증서 거부, 폐기 후 갱신 거부, 잘못된 UUID 400/404
+  - 업그레이드: v1 DB(등록된 Agent 포함) → v2 이전 후 기존 인증서가 계속 유효
+- Agent 단위 테스트: 갱신 시점 계산, 실패 후 재시도, 잘못된 인증서(다른 CA·만료일 미연장·RPC 오류)는 저장하지 않음, 갱신 후 새 인증서로 재연결해 보고. 3회 반복 실행해 통과.
+- **실제 갱신 E2E:** Core(인증서 수명 3분) + Agent를 `systemd-run --user`로 운영 유닛의 하드닝 옵션(23개)을 적용해 실행. 자동 갱신 → 이전 인증서 대체 → 새 인증서로 보고 지속, 감사 로그 `agent.certificate.renew` 기록, API의 만료일 갱신을 확인했다. 단, 사용자 매니저 특성상 `User=`, `StateDirectory=`, `PrivateTmp=`, `ProtectHome=`는 적용하지 못했다.
+- 실제 Linux 프로세스 스모크(Phase 1): 실제 메트릭 저장, Agent 정지 후 30초 뒤 오프라인, 재시작 후 같은 서버 온라인, Core 재시작 후 데이터·세션 보존.
+- Web: lint, typecheck, build, `npm test`(6개), `npm run test:standalone` 통과. 실제 Core·Agent에 연결한 headless Chrome으로 노드 상세의 인증서 상태(유효·만료 임박·폐기)를 영어/한국어, 다크 모드, 390px 폭에서 확인했고 콘솔 오류는 없었다.
+- `shellcheck`(배포 스크립트 전체), `systemd-analyze verify`(바이너리 경로 외 경고 없음), `go vet`, Linux ARM64 빌드 통과.
+- GitHub Actions CI(PR #1): Go+PostgreSQL 17 통합 테스트, Web, Docker 이미지 빌드·Compose·Caddyfile 검증 통과.
 
 ## 미검증 및 미완료
 
-- Docker 소켓 권한이 없어 `docker compose up`, 이미지 빌드, Caddy 컨테이너 실행 및 별도 Linux VM/물리 서버 E2E는 확인하지 못했다. 위 스모크는 동일 호스트 프로세스 테스트다.
-- 2FA, 초대·비활성화·세션 관리 UI, 커스텀 역할, 인증서 자동 갱신, systemd 설치 자동화, 메트릭 장기 집계와 Agent 오버헤드 벤치마크, Playwright E2E는 아직 없다.
+- 로컬 Docker 권한이 없어 `docker compose up` 전체 기동은 CI의 빌드·설정 검증까지만 확인했다. 별도 Linux VM/물리 서버 E2E와 root 권한이 필요한 `install.sh` 실제 실행은 아직 하지 않았다.
+- 2FA, 초대·비활성화·세션 관리 UI, 커스텀 역할, Agent CA·서버 TLS 인증서 교체 절차, 메트릭 장기 집계와 Agent 오버헤드 벤치마크, Playwright E2E는 아직 없다.
 - 네트워크 값은 누적 바이트 카운터로 표시된다. 재부팅·카운터 초기화를 반영한 전송률 계산은 아직 없다.
 - 보안 검토 전에는 공개 인터넷에 노출하지 않는다. 라이선스는 미확정이다.
 
 ## 다음 작업
 
-1. 권한 있는 테스트 환경에서 Compose와 별도 Linux VM으로 MVP 23개 시나리오를 재검증한다.
-2. 인증서 갱신 및 systemd 전용 계정 설치를 구현한다.
-3. Playwright 회귀 테스트, MFA·세션 관리, 장기 메트릭 집계와 리소스 벤치마크를 추가한다.
+1. 권한 있는 테스트 환경(VM)에서 Compose 전체 기동과 `install.sh`로 별도 Linux 서버 등록을 실행해 MVP 23개 시나리오를 재검증한다.
+2. 네트워크 전송률 계산(카운터 초기화 처리)과 메트릭 1분/1시간 집계·보존 작업.
+3. Playwright 회귀 테스트, MFA·세션 관리, Agent 리소스 사용량 벤치마크.

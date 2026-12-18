@@ -1,4 +1,17 @@
-import type { Locale, MetricSample } from './types';
+import type { AgentInfo, Locale, MetricSample } from './types';
+
+export type CredentialState = 'none' | 'revoked' | 'inactive' | 'expiring' | 'valid';
+
+/** Automatic renewal starts months ahead, so under 30 days left means it is failing. */
+export const CERT_WARNING_DAYS = 30;
+
+export function credentialState(agent: AgentInfo | null, nowMs: number): CredentialState {
+  if (!agent) return 'none';
+  if (agent.revoked) return 'revoked';
+  const expires = agent.certificate_expires_at ? Date.parse(agent.certificate_expires_at) : Number.NaN;
+  if (Number.isNaN(expires) || expires <= nowMs) return 'inactive';
+  return expires - nowMs < CERT_WARNING_DAYS * 86_400_000 ? 'expiring' : 'valid';
+}
 
 export interface SeriesPoint {
   index: number;
@@ -47,6 +60,22 @@ export function formatDateTime(iso: string | null, locale: Locale): string {
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
+  }).format(new Date(ms));
+}
+
+/** Calendar date with year, for dates that can be months or years away. */
+export function formatDate(iso: string | null, locale: Locale): string {
+  if (!iso) return '—';
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return iso;
+  return new Intl.DateTimeFormat(locale === 'ko' ? 'ko-KR' : 'en-US', {
+    timeZone: 'UTC',
+    timeZoneName: 'short',
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
   }).format(new Date(ms));
 }
 

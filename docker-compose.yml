@@ -36,6 +36,7 @@ services:
       INFRAVEY_TLS_KEY_FILE: /run/secrets/server_key
       INFRAVEY_AGENT_CA_CERT_FILE: /run/secrets/agent_ca_cert
       INFRAVEY_AGENT_CA_KEY_FILE: /run/secrets/agent_ca_key
+      INFRAVEY_AGENT_CERT_TTL: ${INFRAVEY_AGENT_CERT_TTL:-}
     secrets:
       - db_password
       - setup_token

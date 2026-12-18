@@ -481,7 +481,11 @@ func (s *Server) enrollAgent(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	if _, err = tx.Exec(r.Context(), `INSERT INTO agents(id,organization_id,node_id,fingerprint,expires_at) VALUES ($1,$2,$3,$4,$5)`, agentID, orgID, nodeID, fp, exp); err != nil {
+	if _, err = tx.Exec(r.Context(), `INSERT INTO agents(id,organization_id,node_id) VALUES ($1,$2,$3)`, agentID, orgID, nodeID); err != nil {
+		s.fail(w, err)
+		return
+	}
+	if _, err = tx.Exec(r.Context(), `INSERT INTO agent_certificates(fingerprint,agent_id,expires_at) VALUES ($1,$2,$3)`, fp, agentID, exp); err != nil {
 		s.fail(w, err)
 		return
 	}
@@ -501,6 +505,10 @@ func (s *Server) enrollAgent(w http.ResponseWriter, r *http.Request) {
 func (s *Server) revokeAgent(w http.ResponseWriter, r *http.Request) {
 	p := r.Context().Value(principalKey).(principal)
 	id := chi.URLParam(r, "id")
+	if !validUUID(id) {
+		writeErr(w, 404, "not_found", "active agent not found")
+		return
+	}
 	tx, err := s.db.Begin(r.Context())
 	if err != nil {
 		s.fail(w, err)
@@ -509,7 +517,7 @@ func (s *Server) revokeAgent(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback(r.Context())
 	tag, err := tx.Exec(r.Context(), `UPDATE agents SET revoked_at=now() WHERE organization_id=$1 AND (node_id=$2 OR id=$2) AND revoked_at IS NULL`, p.OrgID, id)
 	if err != nil {
-		writeErr(w, 400, "invalid_id", "invalid node or agent id")
+		s.fail(w, err)
 		return
 	}
 	if tag.RowsAffected() == 0 {
@@ -528,14 +536,52 @@ func (s *Server) revokeAgent(w http.ResponseWriter, r *http.Request) {
 }
 
 type nodeItem struct {
-	ID           string   `json:"id"`
-	Name         string   `json:"name"`
-	Hostname     string   `json:"hostname"`
-	OS           string   `json:"os"`
-	Arch         string   `json:"arch"`
-	LastSeenAt   *string  `json:"last_seen_at"`
-	Online       bool     `json:"online"`
-	Capabilities []string `json:"capabilities"`
+	ID           string     `json:"id"`
+	Name         string     `json:"name"`
+	Hostname     string     `json:"hostname"`
+	OS           string     `json:"os"`
+	Arch         string     `json:"arch"`
+	LastSeenAt   *string    `json:"last_seen_at"`
+	Online       bool       `json:"online"`
+	Capabilities []string   `json:"capabilities"`
+	Agent        *agentInfo `json:"agent"`
+}
+
+// agentInfo is null when a node has no agent identity.
+type agentInfo struct {
+	Revoked bool `json:"revoked"`
+	// CertificateExpiresAt is the latest active certificate's expiry, or null
+	// when no certificate is active (revoked or expired: re-enroll).
+	CertificateExpiresAt *string `json:"certificate_expires_at"`
+}
+
+const nodeSelect = `SELECT n.id, n.name, n.hostname, n.os, n.arch, n.last_seen_at,
+  a.id IS NOT NULL, a.revoked_at IS NOT NULL, c.expires_at
+ FROM nodes n
+ LEFT JOIN agents a ON a.organization_id = n.organization_id AND a.node_id = n.id
+ LEFT JOIN LATERAL (
+   SELECT max(expires_at) AS expires_at FROM agent_certificates
+   WHERE agent_id = a.id AND a.revoked_at IS NULL AND superseded_at IS NULL AND expires_at > now()
+ ) c ON true
+ WHERE n.organization_id = $1`
+
+func (s *Server) scanNode(row pgx.Row) (nodeItem, error) {
+	var it nodeItem
+	var seen, certExp *time.Time
+	var hasAgent, revoked bool
+	if err := row.Scan(&it.ID, &it.Name, &it.Hostname, &it.OS, &it.Arch, &seen, &hasAgent, &revoked, &certExp); err != nil {
+		return it, err
+	}
+	it.LastSeenAt, it.Online = formatSeen(seen, s.cfg.OfflineAfter)
+	it.Capabilities = []string{"metrics"}
+	if hasAgent {
+		it.Agent = &agentInfo{Revoked: revoked}
+		if certExp != nil {
+			v := certExp.UTC().Format(time.RFC3339)
+			it.Agent.CertificateExpiresAt = &v
+		}
+	}
+	return it, nil
 }
 
 func (s *Server) listNodes(w http.ResponseWriter, r *http.Request) {
@@ -545,9 +591,12 @@ func (s *Server) listNodes(w http.ResponseWriter, r *http.Request) {
 	var rows pgx.Rows
 	var err error
 	if cursor == "" {
-		rows, err = s.db.Query(r.Context(), `SELECT id,name,hostname,os,arch,last_seen_at FROM nodes WHERE organization_id=$1 ORDER BY id LIMIT $2`, p.OrgID, limit+1)
+		rows, err = s.db.Query(r.Context(), nodeSelect+` ORDER BY n.id LIMIT $2`, p.OrgID, limit+1)
+	} else if validUUID(cursor) {
+		rows, err = s.db.Query(r.Context(), nodeSelect+` AND n.id > $2 ORDER BY n.id LIMIT $3`, p.OrgID, cursor, limit+1)
 	} else {
-		rows, err = s.db.Query(r.Context(), `SELECT id,name,hostname,os,arch,last_seen_at FROM nodes WHERE organization_id=$1 AND id>$2 ORDER BY id LIMIT $3`, p.OrgID, cursor, limit+1)
+		writeErr(w, 400, "invalid_cursor", "invalid cursor")
+		return
 	}
 	if err != nil {
 		s.fail(w, err)
@@ -556,15 +605,16 @@ func (s *Server) listNodes(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	items := []nodeItem{}
 	for rows.Next() {
-		var it nodeItem
-		var seen *time.Time
-		if err = rows.Scan(&it.ID, &it.Name, &it.Hostname, &it.OS, &it.Arch, &seen); err != nil {
+		it, err := s.scanNode(rows)
+		if err != nil {
 			s.fail(w, err)
 			return
 		}
-		it.LastSeenAt, it.Online = formatSeen(seen, s.cfg.OfflineAfter)
-		it.Capabilities = []string{"metrics"}
 		items = append(items, it)
+	}
+	if err = rows.Err(); err != nil {
+		s.fail(w, err)
+		return
 	}
 	var next string
 	if len(items) > limit {
@@ -576,16 +626,20 @@ func (s *Server) listNodes(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) getNode(w http.ResponseWriter, r *http.Request) {
 	p := r.Context().Value(principalKey).(principal)
-	var it nodeItem
-	var seen *time.Time
-	err := s.db.QueryRow(r.Context(), `SELECT id,name,hostname,os,arch,last_seen_at FROM nodes WHERE organization_id=$1 AND id=$2`,
-		p.OrgID, chi.URLParam(r, "id")).Scan(&it.ID, &it.Name, &it.Hostname, &it.OS, &it.Arch, &seen)
-	if err != nil {
+	id := chi.URLParam(r, "id")
+	if !validUUID(id) {
 		writeErr(w, 404, "not_found", "node not found")
 		return
 	}
-	it.LastSeenAt, it.Online = formatSeen(seen, s.cfg.OfflineAfter)
-	it.Capabilities = []string{"metrics"}
+	it, err := s.scanNode(s.db.QueryRow(r.Context(), nodeSelect+` AND n.id = $2`, p.OrgID, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeErr(w, 404, "not_found", "node not found")
+		return
+	}
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
 	writeJSON(w, 200, it)
 }
 
@@ -593,9 +647,11 @@ func (s *Server) nodeMetrics(w http.ResponseWriter, r *http.Request) {
 	p := r.Context().Value(principalKey).(principal)
 	id := chi.URLParam(r, "id")
 	var exists bool
-	if err := s.db.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM nodes WHERE organization_id=$1 AND id=$2)`, p.OrgID, id).Scan(&exists); err != nil {
-		writeErr(w, 400, "invalid_id", "invalid node id")
-		return
+	if validUUID(id) {
+		if err := s.db.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM nodes WHERE organization_id=$1 AND id=$2)`, p.OrgID, id).Scan(&exists); err != nil {
+			s.fail(w, err)
+			return
+		}
 	}
 	if !exists {
 		writeErr(w, 404, "not_found", "node not found")
@@ -788,6 +844,27 @@ func validEmail(s string) bool {
 	}
 	a, err := mail.ParseAddress(s)
 	return err == nil && a.Address == s && a.Name == ""
+}
+
+// validUUID accepts the canonical 8-4-4-4-12 hex form so malformed path or
+// cursor values are rejected before they reach PostgreSQL.
+func validUUID(s string) bool {
+	if len(s) != 36 {
+		return false
+	}
+	for i, c := range s {
+		switch i {
+		case 8, 13, 18, 23:
+			if c != '-' {
+				return false
+			}
+		default:
+			if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func isConflict(err error) bool {

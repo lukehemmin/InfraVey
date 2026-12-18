@@ -80,6 +80,11 @@ export interface Messages {
   revokingNode: string;
   revokeConfirm: string;
   revokedMessage: string;
+  agentCertificate: string;
+  certValidUntil: string;
+  certExpiringSoon: string;
+  certRevoked: string;
+  certInactive: string;
   enrollmentTitle: string;
   enrollmentSubtitle: string;
   enrollmentNameLabel: string;
@@ -184,6 +189,11 @@ const en: Messages = {
   revokingNode: 'Revoking…',
   revokeConfirm: 'Revoke credentials for this node? The agent will no longer be able to authenticate.',
   revokedMessage: 'Node credential revoked.',
+  agentCertificate: 'Agent certificate',
+  certValidUntil: 'valid until {date}',
+  certExpiringSoon: 'expires {date}. Automatic renewal may be failing; check the agent logs.',
+  certRevoked: 'Revoked',
+  certInactive: 'No active certificate. Revoke and re-enroll this node.',
   enrollmentTitle: 'Agent enrollment',
   enrollmentSubtitle: 'Create a single-use enrollment token for a new node agent.',
   enrollmentNameLabel: 'Node name',
@@ -288,6 +298,11 @@ const ko: Messages = {
   revokingNode: '폐기 중…',
   revokeConfirm: '이 노드의 자격 증명을 폐기하시겠습니까? 에이전트 인증이 즉시 차단됩니다.',
   revokedMessage: '노드 자격 증명이 폐기되었습니다.',
+  agentCertificate: 'Agent 인증서',
+  certValidUntil: '{date}까지 유효',
+  certExpiringSoon: '{date}에 만료됩니다. 자동 갱신이 실패하고 있을 수 있으니 Agent 로그를 확인하세요.',
+  certRevoked: '폐기됨',
+  certInactive: '유효한 인증서가 없습니다. 이 노드를 폐기한 뒤 다시 등록하세요.',
   enrollmentTitle: '에이전트 등록',
   enrollmentSubtitle: '새 노드 에이전트용 일회성 등록 토큰을 생성합니다.',
   enrollmentNameLabel: '노드 이름',

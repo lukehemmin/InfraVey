@@ -1,8 +1,15 @@
 # 데이터베이스
 
-Phase 1 스키마는 [`001_initial.sql`](../core/internal/store/001_initial.sql)에 있다. 시작 시 `schema_migrations`와 트랜잭션 advisory lock을 사용하여 누락된 마이그레이션만 적용한다. 조직, 사용자, 멤버 역할, 세션, 서버, 설치 토큰, Agent, 원본 메트릭 및 감사 이벤트만 생성한다.
+마이그레이션은 [`core/internal/store/`](../core/internal/store/)의 번호 순 SQL 파일이며, Core 시작 시 `schema_migrations`와 트랜잭션 advisory lock으로 누락된 버전만 한 트랜잭션에서 적용한다. 적용된 파일은 수정하거나 순서를 바꾸지 않는다. DB 버전이 Core가 아는 것보다 높으면 시작을 거부한다.
+
+| 버전 | 내용 |
+|---|---|
+| 001 | 조직, 사용자, 멤버 역할, 세션, 서버, 설치 토큰, Agent, 원본 메트릭, 감사 이벤트 |
+| 002 | `agent_certificates`: Agent별 인증서(지문·만료·첫 사용·대체 시각). 기존 `agents.fingerprint/expires_at`을 옮기고 두 컬럼을 제거 |
+
+업그레이드 경로(001에 Agent가 있는 DB → 002)는 `store` 패키지 통합 테스트가 검증한다.
 
 - UUID 식별자, UTC 타임스탬프와 조직 포함 외래 키를 사용한다. 노드·메트릭·감사 조회는 세션에서 얻은 조직 ID로 제한한다. PostgreSQL RLS가 아니라 애플리케이션의 쿼리와 스키마 제약으로 격리한다.
-- 세션·등록 토큰은 SHA-256 해시만 보관한다. 비밀번호는 Argon2id, Agent는 인증서 지문과 만료·폐기 시각을 저장한다.
+- 세션·등록 토큰은 SHA-256 해시만 보관한다. 비밀번호는 Argon2id로 저장한다. Agent 폐기는 `agents.revoked_at`, 인증서별 상태는 `agent_certificates`에 저장한다.
 - 원본 기록은 약 24시간 후 10분 주기의 제한된 배치로 삭제한다. 장기 집계·파티셔닝·내보내기·부하 검증은 아직 제공하지 않는다.
 - 설치/등록/폐기 등 DB 변경과 감사 기록은 트랜잭션 단위다. 감사 테이블은 별도의 위변조 방지 저장소가 아니다.

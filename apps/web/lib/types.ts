@@ -28,6 +28,14 @@ export interface NodeItem {
   last_seen_at: string | null;
   online: boolean;
   capabilities: string[];
+  /** Null when the node has no agent identity. */
+  agent: AgentInfo | null;
+}
+
+export interface AgentInfo {
+  revoked: boolean;
+  /** Latest active certificate expiry; null when none is active (revoked or expired). */
+  certificate_expires_at: string | null;
 }
 
 export interface NodesResponse {
