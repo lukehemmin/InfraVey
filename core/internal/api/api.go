@@ -110,7 +110,10 @@ func (s *Server) Router() http.Handler {
 	setupLimit := rate.NewLimiter(rate.Every(2*time.Second), 5)
 	loginLimit := rate.NewLimiter(rate.Every(time.Second), 10)
 	enrollLimit := rate.NewLimiter(rate.Every(500*time.Millisecond), 20)
-	inviteLimit := rate.NewLimiter(rate.Every(time.Second), 10)
+	// Opening an invitation link inspects it; accepting hashes a password.
+	// Separate buckets keep page loads from starving the accept step.
+	inspectLimit := rate.NewLimiter(rate.Every(time.Second), 10)
+	acceptLimit := rate.NewLimiter(rate.Every(time.Second), 10)
 	r.Get("/healthz", s.healthz)
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Get("/setup", s.setupStatus)
@@ -118,8 +121,8 @@ func (s *Server) Router() http.Handler {
 		r.Post("/auth/login", s.browserOrigin(limited(loginLimit, s.login)))
 		r.Post("/agents/enroll", limited(enrollLimit, s.enrollAgent))
 		// Invitation links are used before the invitee has a session.
-		r.Post("/invitations/inspect", s.browserOrigin(limited(inviteLimit, s.inspectInvitation)))
-		r.Post("/invitations/accept", s.browserOrigin(limited(inviteLimit, s.acceptInvitation)))
+		r.Post("/invitations/inspect", s.browserOrigin(limited(inspectLimit, s.inspectInvitation)))
+		r.Post("/invitations/accept", s.browserOrigin(limited(acceptLimit, s.acceptInvitation)))
 		r.Group(func(r chi.Router) {
 			r.Use(s.requireSession)
 			r.Get("/auth/me", s.me)
