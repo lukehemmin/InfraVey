@@ -16,7 +16,6 @@ import (
 	"net/mail"
 	"net/url"
 	"os"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -31,6 +30,7 @@ import (
 
 	"infra.local/infravey/core/internal/auth"
 	"infra.local/infravey/core/internal/ca"
+	"infra.local/infravey/core/internal/metrics"
 	"infra.local/infravey/core/internal/store"
 )
 
@@ -657,42 +657,13 @@ func (s *Server) nodeMetrics(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "not_found", "node not found")
 		return
 	}
-	minutes := queryInt(r, "minutes", 15, 1440)
-	rows, err := s.db.Query(r.Context(), `SELECT recorded_at,cpu_percent,memory_total_bytes,memory_used_bytes,disk_total_bytes,disk_used_bytes,network_rx_bytes,network_tx_bytes
-  FROM metrics_raw WHERE organization_id=$1 AND node_id=$2 AND recorded_at >= now() - ($3 * interval '1 minute')
-  ORDER BY recorded_at DESC LIMIT 2000`, p.OrgID, id, minutes)
+	minutes := queryInt(r, "minutes", 15, int(metrics.MaxWindow/time.Minute))
+	series, err := metrics.Query(r.Context(), s.db, p.OrgID, id, time.Duration(minutes)*time.Minute)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	defer rows.Close()
-	type metricRow struct {
-		RecordedAt string   `json:"recorded_at"`
-		CPU        *float64 `json:"cpu_percent"`
-		MemTotal   *int64   `json:"memory_total_bytes"`
-		MemUsed    *int64   `json:"memory_used_bytes"`
-		DiskTotal  *int64   `json:"disk_total_bytes"`
-		DiskUsed   *int64   `json:"disk_used_bytes"`
-		NetRX      *int64   `json:"network_rx_bytes"`
-		NetTX      *int64   `json:"network_tx_bytes"`
-	}
-	items := []metricRow{}
-	for rows.Next() {
-		var at time.Time
-		var row metricRow
-		if err = rows.Scan(&at, &row.CPU, &row.MemTotal, &row.MemUsed, &row.DiskTotal, &row.DiskUsed, &row.NetRX, &row.NetTX); err != nil {
-			s.fail(w, err)
-			return
-		}
-		row.RecordedAt = at.UTC().Format(time.RFC3339Nano)
-		items = append(items, row)
-	}
-	if err = rows.Err(); err != nil {
-		s.fail(w, err)
-		return
-	}
-	slices.Reverse(items)
-	writeJSON(w, 200, map[string]any{"items": items})
+	writeJSON(w, 200, series)
 }
 
 func (s *Server) auditLogs(w http.ResponseWriter, r *http.Request) {

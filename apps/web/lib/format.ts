@@ -79,13 +79,37 @@ export function formatDate(iso: string | null, locale: Locale): string {
   }).format(new Date(ms));
 }
 
-export function formatTimeTick(ms: number, locale: Locale): string {
+/** Axis label; spans longer than ~a day add the date so midnight is not ambiguous. */
+export function formatTimeTick(ms: number, locale: Locale, spanMs = 0): string {
+  const long = spanMs > 20 * 3_600_000;
   return new Intl.DateTimeFormat(locale === 'ko' ? 'ko-KR' : 'en-US', {
     timeZone: 'UTC',
+    ...(long ? { month: 'short', day: 'numeric' } : {}),
     hour: '2-digit',
     minute: '2-digit',
-    second: '2-digit',
+    ...(spanMs <= 2 * 3_600_000 ? { second: '2-digit' } : {}),
   }).format(new Date(ms));
+}
+
+/** Network rate in bits per second with decimal (SI) prefixes, as NICs are rated. */
+export function formatBitRate(bitsPerSecond: number | null, locale: Locale): string {
+  if (bitsPerSecond === null || !Number.isFinite(bitsPerSecond) || bitsPerSecond < 0) return '—';
+  const units = ['bit/s', 'kbit/s', 'Mbit/s', 'Gbit/s', 'Tbit/s'];
+  let value = bitsPerSecond;
+  let unitIndex = 0;
+  while (value >= 1000 && unitIndex < units.length - 1) {
+    value /= 1000;
+    unitIndex += 1;
+  }
+  const formatter = new Intl.NumberFormat(locale === 'ko' ? 'ko-KR' : 'en-US', {
+    maximumFractionDigits: value >= 100 || unitIndex === 0 ? 0 : 1,
+  });
+  return `${formatter.format(value)} ${units[unitIndex]}`;
+}
+
+/** Bytes per second from the API to bits per second for display. */
+export function toBitsPerSecond(bytesPerSecond: number | null): number | null {
+  return bytesPerSecond === null || !Number.isFinite(bytesPerSecond) ? null : bytesPerSecond * 8;
 }
 
 export function computeUsagePercent(used: number | null, total: number | null): number | null {
@@ -139,7 +163,7 @@ export function sortSamplesChronologically(items: MetricSample[]): MetricSample[
 
 export function computeNiceMax(maxObserved: number, isPercent: boolean): number {
   if (isPercent) return 100;
-  if (!Number.isFinite(maxObserved) || maxObserved <= 0) return 1024;
+  if (!Number.isFinite(maxObserved) || maxObserved <= 0) return 1000;
   const magnitude = Math.pow(10, Math.floor(Math.log10(maxObserved)));
   const normalized = maxObserved / magnitude;
   const factor = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10;

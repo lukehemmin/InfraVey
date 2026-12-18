@@ -62,6 +62,11 @@ export interface Messages {
   window15m: string;
   window60m: string;
   window360m: string;
+  window1440m: string;
+  window10080m: string;
+  window43200m: string;
+  perMinuteAverages: string;
+  perHourAverages: string;
   cpuUsage: string;
   memoryUsage: string;
   diskUsage: string;
@@ -172,10 +177,15 @@ const en: Messages = {
   window15m: 'Last 15 min',
   window60m: 'Last 60 min',
   window360m: 'Last 6 h',
+  window1440m: 'Last 24 h',
+  window10080m: 'Last 7 d',
+  window43200m: 'Last 30 d',
+  perMinuteAverages: '1-minute averages',
+  perHourAverages: '1-hour averages',
   cpuUsage: 'CPU utilization',
   memoryUsage: 'Memory utilization',
   diskUsage: 'Disk utilization',
-  networkRates: 'Network byte counters',
+  networkRates: 'Network throughput',
   networkRx: 'Inbound (RX)',
   networkTx: 'Outbound (TX)',
   chartView: 'Chart',
@@ -282,10 +292,15 @@ const ko: Messages = {
   window15m: '최근 15분',
   window60m: '최근 60분',
   window360m: '최근 6시간',
+  window1440m: '최근 24시간',
+  window10080m: '최근 7일',
+  window43200m: '최근 30일',
+  perMinuteAverages: '1분 평균',
+  perHourAverages: '1시간 평균',
   cpuUsage: 'CPU 사용률',
   memoryUsage: '메모리 사용률',
   diskUsage: '디스크 사용률',
-  networkRates: '네트워크 누적 바이트',
+  networkRates: '네트워크 전송률',
   networkRx: '수신 (RX)',
   networkTx: '송신 (TX)',
   chartView: '차트',

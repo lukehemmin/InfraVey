@@ -4,8 +4,11 @@ import {
   buildSegments,
   computeNiceMax,
   computeUsagePercent,
+  formatBitRate,
   formatBytes,
   formatPercent,
+  formatTimeTick,
+  toBitsPerSecond,
   sortSamplesChronologically,
 } from '../lib/format.ts';
 
@@ -90,4 +93,21 @@ test('formatDate includes the year so far-off expiry dates are unambiguous', asy
   assert.match(formatDate('2027-12-18T11:45:30Z', 'en'), /2027/);
   assert.match(formatDate('2027-12-18T11:45:30Z', 'ko'), /2027/);
   assert.equal(formatDate(null, 'en'), '—');
+});
+
+test('network rates are shown in SI bits per second and never invent a value', () => {
+  assert.equal(formatBitRate(toBitsPerSecond(125_000), 'en'), '1 Mbit/s');
+  assert.equal(formatBitRate(toBitsPerSecond(0), 'en'), '0 bit/s', 'a measured idle link is 0, not unavailable');
+  assert.equal(formatBitRate(999, 'en'), '999 bit/s');
+  assert.equal(formatBitRate(1_250_000_000, 'en'), '1.3 Gbit/s');
+  assert.equal(toBitsPerSecond(null), null);
+  assert.equal(formatBitRate(null, 'en'), '—');
+  assert.equal(formatBitRate(-1, 'en'), '—');
+});
+
+test('time ticks include the date for multi-day windows and seconds for short ones', () => {
+  const ms = Date.parse('2026-12-18T13:05:09Z');
+  assert.match(formatTimeTick(ms, 'en', 5 * 60_000), /05:09/);
+  assert.doesNotMatch(formatTimeTick(ms, 'en', 6 * 3_600_000), /Dec|:09/);
+  assert.match(formatTimeTick(ms, 'en', 7 * 86_400_000), /Dec 18/);
 });

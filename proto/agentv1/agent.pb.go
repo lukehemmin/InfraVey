@@ -208,10 +208,20 @@ type Sample struct {
 	MemoryUsedBytes  *uint64                `protobuf:"varint,3,opt,name=memory_used_bytes,json=memoryUsedBytes,proto3,oneof" json:"memory_used_bytes,omitempty"`
 	DiskTotalBytes   *uint64                `protobuf:"varint,4,opt,name=disk_total_bytes,json=diskTotalBytes,proto3,oneof" json:"disk_total_bytes,omitempty"`
 	DiskUsedBytes    *uint64                `protobuf:"varint,5,opt,name=disk_used_bytes,json=diskUsedBytes,proto3,oneof" json:"disk_used_bytes,omitempty"`
-	NetworkRxBytes   *uint64                `protobuf:"varint,6,opt,name=network_rx_bytes,json=networkRxBytes,proto3,oneof" json:"network_rx_bytes,omitempty"`
-	NetworkTxBytes   *uint64                `protobuf:"varint,7,opt,name=network_tx_bytes,json=networkTxBytes,proto3,oneof" json:"network_tx_bytes,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Cumulative byte counters summed over the counted interfaces: physical
+	// NICs, or every non-loopback interface when the host has none (e.g. a
+	// container). Counters reset on reboot, so they are not a rate.
+	NetworkRxBytes *uint64 `protobuf:"varint,6,opt,name=network_rx_bytes,json=networkRxBytes,proto3,oneof" json:"network_rx_bytes,omitempty"`
+	NetworkTxBytes *uint64 `protobuf:"varint,7,opt,name=network_tx_bytes,json=networkTxBytes,proto3,oneof" json:"network_tx_bytes,omitempty"`
+	// Bytes moved on the counted interfaces since the previous sample, summed
+	// per interface so a counter reset or an interface appearing/disappearing
+	// does not produce a negative or inflated value. Set together, and only
+	// when a previous sample exists within 60 seconds.
+	NetworkRxDeltaBytes *uint64 `protobuf:"varint,8,opt,name=network_rx_delta_bytes,json=networkRxDeltaBytes,proto3,oneof" json:"network_rx_delta_bytes,omitempty"`
+	NetworkTxDeltaBytes *uint64 `protobuf:"varint,9,opt,name=network_tx_delta_bytes,json=networkTxDeltaBytes,proto3,oneof" json:"network_tx_delta_bytes,omitempty"`
+	NetworkDeltaMs      *uint32 `protobuf:"varint,10,opt,name=network_delta_ms,json=networkDeltaMs,proto3,oneof" json:"network_delta_ms,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *Sample) Reset() {
@@ -293,6 +303,27 @@ func (x *Sample) GetNetworkTxBytes() uint64 {
 	return 0
 }
 
+func (x *Sample) GetNetworkRxDeltaBytes() uint64 {
+	if x != nil && x.NetworkRxDeltaBytes != nil {
+		return *x.NetworkRxDeltaBytes
+	}
+	return 0
+}
+
+func (x *Sample) GetNetworkTxDeltaBytes() uint64 {
+	if x != nil && x.NetworkTxDeltaBytes != nil {
+		return *x.NetworkTxDeltaBytes
+	}
+	return 0
+}
+
+func (x *Sample) GetNetworkDeltaMs() uint32 {
+	if x != nil && x.NetworkDeltaMs != nil {
+		return *x.NetworkDeltaMs
+	}
+	return 0
+}
+
 type ReportResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -345,7 +376,7 @@ const file_proto_agentv1_agent_proto_rawDesc = "" +
 	"\x02os\x18\x03 \x01(\tR\x02os\x12\x12\n" +
 	"\x04arch\x18\x04 \x01(\tR\x04arch\x12\x1c\n" +
 	"\theartbeat\x18\x05 \x01(\bR\theartbeat\x121\n" +
-	"\x06sample\x18\x06 \x01(\v2\x19.infravey.agent.v1.SampleR\x06sample\"\xdc\x03\n" +
+	"\x06sample\x18\x06 \x01(\v2\x19.infravey.agent.v1.SampleR\x06sample\"\xca\x05\n" +
 	"\x06Sample\x12$\n" +
 	"\vcpu_percent\x18\x01 \x01(\x01H\x00R\n" +
 	"cpuPercent\x88\x01\x01\x121\n" +
@@ -354,14 +385,21 @@ const file_proto_agentv1_agent_proto_rawDesc = "" +
 	"\x10disk_total_bytes\x18\x04 \x01(\x04H\x03R\x0ediskTotalBytes\x88\x01\x01\x12+\n" +
 	"\x0fdisk_used_bytes\x18\x05 \x01(\x04H\x04R\rdiskUsedBytes\x88\x01\x01\x12-\n" +
 	"\x10network_rx_bytes\x18\x06 \x01(\x04H\x05R\x0enetworkRxBytes\x88\x01\x01\x12-\n" +
-	"\x10network_tx_bytes\x18\a \x01(\x04H\x06R\x0enetworkTxBytes\x88\x01\x01B\x0e\n" +
+	"\x10network_tx_bytes\x18\a \x01(\x04H\x06R\x0enetworkTxBytes\x88\x01\x01\x128\n" +
+	"\x16network_rx_delta_bytes\x18\b \x01(\x04H\aR\x13networkRxDeltaBytes\x88\x01\x01\x128\n" +
+	"\x16network_tx_delta_bytes\x18\t \x01(\x04H\bR\x13networkTxDeltaBytes\x88\x01\x01\x12-\n" +
+	"\x10network_delta_ms\x18\n" +
+	" \x01(\rH\tR\x0enetworkDeltaMs\x88\x01\x01B\x0e\n" +
 	"\f_cpu_percentB\x15\n" +
 	"\x13_memory_total_bytesB\x14\n" +
 	"\x12_memory_used_bytesB\x13\n" +
 	"\x11_disk_total_bytesB\x12\n" +
 	"\x10_disk_used_bytesB\x13\n" +
 	"\x11_network_rx_bytesB\x13\n" +
-	"\x11_network_tx_bytes\"\x10\n" +
+	"\x11_network_tx_bytesB\x19\n" +
+	"\x17_network_rx_delta_bytesB\x19\n" +
+	"\x17_network_tx_delta_bytesB\x13\n" +
+	"\x11_network_delta_ms\"\x10\n" +
 	"\x0eReportResponse2\xa9\x01\n" +
 	"\fAgentService\x12M\n" +
 	"\x06Report\x12 .infravey.agent.v1.ReportRequest\x1a!.infravey.agent.v1.ReportResponse\x12J\n" +

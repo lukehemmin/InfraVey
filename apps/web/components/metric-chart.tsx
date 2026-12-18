@@ -32,7 +32,7 @@ interface MetricChartProps {
 
 const VIEW_WIDTH = 640;
 const VIEW_HEIGHT = 236;
-const MARGIN = { top: 18, right: 20, bottom: 32, left: 60 };
+const MARGIN = { top: 18, right: 20, bottom: 32, left: 76 };
 const PLOT_WIDTH = VIEW_WIDTH - MARGIN.left - MARGIN.right;
 const PLOT_HEIGHT = VIEW_HEIGHT - MARGIN.top - MARGIN.bottom;
 
@@ -261,7 +261,7 @@ export function MetricChart({
                   fontSize="11"
                   className="tabular-nums"
                 >
-                  {formatTimeTick(timestamp, locale)}
+                  {formatTimeTick(timestamp, locale, computed.spanMs)}
                 </text>
               );
             })}

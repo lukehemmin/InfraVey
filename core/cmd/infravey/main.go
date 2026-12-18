@@ -18,6 +18,7 @@ import (
 	"infra.local/infravey/core/internal/api"
 	"infra.local/infravey/core/internal/ca"
 	"infra.local/infravey/core/internal/ingest"
+	"infra.local/infravey/core/internal/metrics"
 	"infra.local/infravey/core/internal/store"
 	agentv1 "infra.local/infravey/proto/agentv1"
 )
@@ -96,6 +97,21 @@ func main() {
 	go func() {
 		if err := grpcSrv.Serve(lis); err != nil {
 			errCh <- err
+		}
+	}()
+	go func() {
+		// Keeps 1-minute buckets at most ~30 s behind raw samples.
+		t := time.NewTicker(30 * time.Second)
+		defer t.Stop()
+		for {
+			if err := metrics.Rollup(ctx, db); err != nil && ctx.Err() == nil {
+				log.Warn("metric rollup failed")
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
 		}
 	}()
 	go func() {

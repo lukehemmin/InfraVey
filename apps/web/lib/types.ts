@@ -50,12 +50,21 @@ export interface MetricSample {
   memory_used_bytes: number | null;
   disk_total_bytes: number | null;
   disk_used_bytes: number | null;
+  /** Cumulative counters; raw samples only (null in aggregated buckets). */
   network_rx_bytes: number | null;
   network_tx_bytes: number | null;
+  /** Average transfer rate measured by the agent; null when not measured. */
+  network_rx_bytes_per_second: number | null;
+  network_tx_bytes_per_second: number | null;
 }
+
+export type MetricResolution = 'raw' | '1m' | '1h';
 
 export interface MetricsResponse {
   items: MetricSample[];
+  resolution: MetricResolution;
+  /** Bucket width in seconds; 0 for raw samples. */
+  step_seconds: number;
 }
 
 export interface EnrollmentTokenResponse {

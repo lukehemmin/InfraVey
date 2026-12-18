@@ -133,10 +133,11 @@ func (s *Server) Report(ctx context.Context, req *agentv1.ReportRequest) (*agent
 		return nil, status.Error(codes.Internal, "database error")
 	}
 	if sm != nil {
-		if _, err = tx.Exec(ctx, `INSERT INTO metrics_raw(organization_id,node_id,cpu_percent,memory_total_bytes,memory_used_bytes,disk_total_bytes,disk_used_bytes,network_rx_bytes,network_tx_bytes)
-   VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+		if _, err = tx.Exec(ctx, `INSERT INTO metrics_raw(organization_id,node_id,cpu_percent,memory_total_bytes,memory_used_bytes,disk_total_bytes,disk_used_bytes,network_rx_bytes,network_tx_bytes,network_rx_delta_bytes,network_tx_delta_bytes,network_delta_ms)
+   VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
 			orgID, nodeID, sm.CpuPercent, u64(sm.MemoryTotalBytes), u64(sm.MemoryUsedBytes),
-			u64(sm.DiskTotalBytes), u64(sm.DiskUsedBytes), u64(sm.NetworkRxBytes), u64(sm.NetworkTxBytes)); err != nil {
+			u64(sm.DiskTotalBytes), u64(sm.DiskUsedBytes), u64(sm.NetworkRxBytes), u64(sm.NetworkTxBytes),
+			u64(sm.NetworkRxDeltaBytes), u64(sm.NetworkTxDeltaBytes), sm.NetworkDeltaMs); err != nil {
 			return nil, status.Error(codes.Internal, "database error")
 		}
 	}
@@ -249,11 +250,32 @@ func validSample(s *agentv1.Sample) bool {
 	if s.CpuPercent != nil && (math.IsNaN(*s.CpuPercent) || *s.CpuPercent < 0 || *s.CpuPercent > 100) {
 		return false
 	}
-	for _, v := range []*uint64{s.MemoryTotalBytes, s.MemoryUsedBytes, s.DiskTotalBytes, s.DiskUsedBytes, s.NetworkRxBytes, s.NetworkTxBytes} {
+	for _, v := range []*uint64{s.MemoryTotalBytes, s.MemoryUsedBytes, s.DiskTotalBytes, s.DiskUsedBytes, s.NetworkRxBytes, s.NetworkTxBytes, s.NetworkRxDeltaBytes, s.NetworkTxDeltaBytes} {
 		if v != nil && *v > math.MaxInt64 {
 			return false
 		}
 	}
+	if !validNetworkDelta(s) {
+		return false
+	}
 	return (s.MemoryTotalBytes == nil || s.MemoryUsedBytes == nil || *s.MemoryUsedBytes <= *s.MemoryTotalBytes) &&
 		(s.DiskTotalBytes == nil || s.DiskUsedBytes == nil || *s.DiskUsedBytes <= *s.DiskTotalBytes)
+}
+
+// maxBytesPerMs is 1 Tbit/s, well above any NIC an agent can sum; larger
+// deltas indicate a broken agent, not traffic.
+const maxBytesPerMs = 125_000_000
+
+// validNetworkDelta requires the three delta fields together, an interval of
+// at most 60 s (the agent drops longer gaps) and a physically possible rate.
+func validNetworkDelta(s *agentv1.Sample) bool {
+	rx, tx, ms := s.NetworkRxDeltaBytes, s.NetworkTxDeltaBytes, s.NetworkDeltaMs
+	if rx == nil && tx == nil && ms == nil {
+		return true
+	}
+	if rx == nil || tx == nil || ms == nil || *ms == 0 || *ms > 60_000 {
+		return false
+	}
+	limit := uint64(*ms) * maxBytesPerMs
+	return *rx <= limit && *tx <= limit
 }
