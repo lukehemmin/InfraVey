@@ -1,0 +1,14 @@
+# Local configuration and deployment credentials
+.env
+.env.*
+!.env.example
+/deployments/secrets/
+/deployments/.secrets.*
+
+# Build and test outputs
+/bin/
+/coverage.out
+node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo

@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: Go build and PostgreSQL integration
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: infravey
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: infravey_test
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 12
+    env:
+      INFRAVEY_TEST_DATABASE_URL: postgres://infravey:ci-only@localhost:5432/infravey_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: test -z "$(gofmt -l agent core proto)"
+      - run: go vet ./...
+      - run: go build ./core/cmd/infravey ./agent
+      - run: CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o "$RUNNER_TEMP/infravey-agent-arm64" ./agent
+      - run: go test -race ./...
+
+  web:
+    name: Web lint, typecheck, test & build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm run test:standalone
+
+  deployment:
+    name: Deployment validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate local deployment secrets and validate checks
+        run: |
+          ./deployments/init.sh --tls-names "infravey.local 127.0.0.1"
+          ./deployments/check-secrets.sh
+          openssl verify -CAfile deployments/secrets/tls-ca.crt deployments/secrets/server.crt
+      - name: Validate Compose configuration
+        run: docker compose config -q
+      - name: Validate Caddyfile syntax
+        run: docker compose run --no-deps --rm proxy caddy validate --config /etc/caddy/Caddyfile
+      - name: Build core and web images
+        run: docker compose build core web
