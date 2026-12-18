@@ -18,12 +18,13 @@ jobs:
         image: postgres:17-alpine
         env:
           POSTGRES_USER: infravey
-          POSTGRES_PASSWORD: ci-only
           POSTGRES_DB: infravey_test
-        ports: ['5432:5432']
+          # Disposable CI-only container reachable just from this runner; no credential is stored.
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['127.0.0.1:5432:5432']
         options: --health-cmd pg_isready --health-interval 5s --health-retries 12
     env:
-      INFRAVEY_TEST_DATABASE_URL: postgres://infravey:ci-only@localhost:5432/infravey_test?sslmode=disable
+      INFRAVEY_TEST_DATABASE_URL: postgres://infravey@localhost:5432/infravey_test?sslmode=disable
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
