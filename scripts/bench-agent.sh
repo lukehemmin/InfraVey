@@ -61,32 +61,63 @@ agent_pid=$!
 pids+=("$agent_pid")
 
 tick=$(getconf CLK_TCK)
-cpu_ticks() { awk '{print $14 + $15}' "/proc/$1/stat"; }
-status_kb() { awk -v k="$2:" '$1 == k {print $2}' "/proc/$1/status"; }
-# Bytes on the agent's connection(s) to Core, from the kernel's TCP_INFO.
+die() { echo "bench: $*" >&2; exit 1; }
+# Each collector fails loudly instead of printing a 0 that would read as a
+# measurement (AGENTS.md: a collection failure is never reported as 0).
+cpu_ticks() {
+  local v
+  v=$(awk '{print $14 + $15}' "/proc/$1/stat") || die "cannot read CPU time of pid $1"
+  [[ $v =~ ^[0-9]+$ ]] || die "unexpected CPU time for pid $1: $v"
+  echo "$v"
+}
+status_kb() {
+  local v
+  v=$(awk -v k="$2:" '$1 == k {print $2}' "/proc/$1/status") || die "cannot read /proc/$1/status"
+  [[ $v =~ ^[0-9]+$ ]] || die "no $2 in /proc/$1/status"
+  echo "$v"
+}
+# Bytes on the agent's single connection to Core, from the kernel's TCP_INFO:
+# "<local port> <bytes_sent> <bytes_received>". Fails when ss fails, when the
+# counters are missing, or when there is not exactly one connection.
 conn_bytes() {
-  ss -tinH state established "( dport = :$grpc_port )" |
-    awk '{for (i = 1; i <= NF; i++) { if ($i ~ /^bytes_sent:/) {split($i, a, ":"); s += a[2]} if ($i ~ /^bytes_received:/) {split($i, b, ":"); r += b[2]} }} END {printf "%d %d\n", s, r}'
+  local out line
+  out=$(ss -tinH state established "( dport = :$grpc_port )") || die "ss failed; is iproute2 installed?"
+  line=$(awk '
+    NF == 0 { next }
+    $0 ~ /^[[:space:]]/ { if (port != "" && match($0, /bytes_sent:[0-9]+/)) s = substr($0, RSTART + 11, RLENGTH - 11)
+                          if (port != "" && match($0, /bytes_received:[0-9]+/)) r = substr($0, RSTART + 15, RLENGTH - 15); next }
+    { n++; port = $3; sub(/.*:/, "", port) }
+    END { if (n == 1 && s != "" && r != "") print port, s, r; else print "invalid", n + 0 }' <<<"$out")
+  [[ $line =~ ^[0-9]+\ [0-9]+\ [0-9]+$ ]] || die "need exactly one agent connection with TCP byte counters (got: $line)"
+  echo "$line"
 }
 
 sleep "$warmup"
-kill -0 "$agent_pid" 2>/dev/null || { cat "$work/agent.log"; echo "agent exited during warm-up" >&2; exit 1; }
-a0=$(cpu_ticks "$agent_pid") c0=$(cpu_ticks "$core_pid")
-read -r sent0 recv0 < <(conn_bytes)
+kill -0 "$agent_pid" 2>/dev/null || { cat "$work/agent.log"; die "agent exited during warm-up"; }
+a0=$(cpu_ticks "$agent_pid")
+c0=$(cpu_ticks "$core_pid")
+conn0=$(conn_bytes)  # an assignment, so a failure stops the script under set -e
+read -r port0 sent0 recv0 <<<"$conn0"
 rss_max=0
 for _ in $(seq 1 "$duration"); do
   sleep 1
   rss=$(status_kb "$agent_pid" VmRSS)
-  [ "$rss" -gt "$rss_max" ] && rss_max=$rss
+  if [ "$rss" -gt "$rss_max" ]; then rss_max=$rss; fi
 done
-a1=$(cpu_ticks "$agent_pid") c1=$(cpu_ticks "$core_pid")
-read -r sent1 recv1 < <(conn_bytes)
+a1=$(cpu_ticks "$agent_pid")
+c1=$(cpu_ticks "$core_pid")
+conn1=$(conn_bytes)
+read -r port1 sent1 recv1 <<<"$conn1"
+# A reconnect resets the counters; the difference would not be the window's traffic.
+[ "$port0" = "$port1" ] || die "agent reconnected during the window (local port $port0 -> $port1); rerun"
+threads=$(status_kb "$agent_pid" Threads)
 samples=$(psql "$db_url" -Atqc "SELECT count(*) FROM metrics_raw WHERE recorded_at > now() - make_interval(secs => $duration)")
+size=$(stat -c %s "$work/infravey-agent")
 
 # VmHWM is not reported: recent kernels update RSS counters lazily, so it can
 # read below a VmRSS sample taken earlier. The 1 s VmRSS maximum is used instead.
 python3 -I - "$duration" "$tick" "$a0" "$a1" "$c0" "$c1" "$rss_max" \
-  "$(status_kb "$agent_pid" Threads)" "$sent0" "$sent1" "$recv0" "$recv1" "$samples" "$(stat -c %s "$work/infravey-agent")" <<'EOF'
+  "$threads" "$sent0" "$sent1" "$recv0" "$recv1" "$samples" "$size" <<'EOF'
 import sys
 d, tick, a0, a1, c0, c1, rss, threads, s0, s1, r0, r1, samples, size = (float(x) for x in sys.argv[1:])
 pct = lambda t0, t1: 100 * (t1 - t0) / tick / d
