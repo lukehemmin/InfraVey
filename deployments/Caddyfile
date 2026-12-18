@@ -1,0 +1,9 @@
+{
+	auto_https off
+	admin off
+}
+
+:443 {
+	tls /run/secrets/server_cert /run/secrets/server_key
+	reverse_proxy web:3000
+}

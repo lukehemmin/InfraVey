@@ -1,0 +1,28 @@
+syntax = "proto3";
+package infravey.agent.v1;
+option go_package = "infra.local/infravey/proto/agentv1";
+
+service AgentService {
+  rpc Report(ReportRequest) returns (ReportResponse);
+}
+
+message ReportRequest {
+  string protocol_version = 1;
+  string hostname = 2;
+  string os = 3;
+  string arch = 4;
+  bool heartbeat = 5;
+  Sample sample = 6;
+}
+
+message Sample {
+  optional double cpu_percent = 1;
+  optional uint64 memory_total_bytes = 2;
+  optional uint64 memory_used_bytes = 3;
+  optional uint64 disk_total_bytes = 4;
+  optional uint64 disk_used_bytes = 5;
+  optional uint64 network_rx_bytes = 6;
+  optional uint64 network_tx_bytes = 7;
+}
+
+message ReportResponse {}

@@ -1,0 +1,126 @@
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: infravey
+      POSTGRES_USER: infravey
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    secrets:
+      - db_password
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    networks:
+      - database
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, infravey, -d, infravey]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  core:
+    build:
+      context: .
+      dockerfile: deployments/core.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      INFRAVEY_PUBLIC_ORIGIN: ${INFRAVEY_PUBLIC_ORIGIN:-https://localhost:8443}
+      INFRAVEY_HTTP_ADDR: ':8080'
+      INFRAVEY_GRPC_ADDR: ':9443'
+      INFRAVEY_SETUP_TOKEN_FILE: /run/secrets/setup_token
+      INFRAVEY_TLS_CERT_FILE: /run/secrets/server_cert
+      INFRAVEY_TLS_KEY_FILE: /run/secrets/server_key
+      INFRAVEY_AGENT_CA_CERT_FILE: /run/secrets/agent_ca_cert
+      INFRAVEY_AGENT_CA_KEY_FILE: /run/secrets/agent_ca_key
+    secrets:
+      - db_password
+      - setup_token
+      - server_cert
+      - server_key
+      - agent_ca_cert
+      - agent_ca_key
+    ports:
+      - target: 9443
+        published: '${INFRAVEY_GRPC_PORT:-9443}'
+        host_ip: ${INFRAVEY_BIND_HOST:-127.0.0.1}
+        protocol: tcp
+    networks:
+      - backend
+      - database
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:8080/healthz']
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+
+  web:
+    build:
+      context: ./apps/web
+    restart: unless-stopped
+    environment:
+      CORE_INTERNAL_URL: http://core:8080
+    depends_on:
+      core:
+        condition: service_healthy
+    networks:
+      - backend
+      - frontend
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/login').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_started
+    ports:
+      - target: 443
+        published: '${INFRAVEY_HTTPS_PORT:-8443}'
+        host_ip: ${INFRAVEY_BIND_HOST:-127.0.0.1}
+        protocol: tcp
+    volumes:
+      - type: bind
+        source: ./deployments/Caddyfile
+        target: /etc/caddy/Caddyfile
+        read_only: true
+        bind:
+          create_host_path: false
+    secrets:
+      - server_cert
+      - server_key
+    networks:
+      - frontend
+
+networks:
+  database:
+    internal: true
+  backend:
+  frontend:
+
+volumes:
+  db_data:
+
+secrets:
+  db_password:
+    file: ./deployments/secrets/db-password
+  setup_token:
+    file: ./deployments/secrets/setup-token
+  server_cert:
+    file: ./deployments/secrets/server.crt
+  server_key:
+    file: ./deployments/secrets/server.key
+  agent_ca_cert:
+    file: ./deployments/secrets/agent-ca.crt
+  agent_ca_key:
+    file: ./deployments/secrets/agent-ca.key

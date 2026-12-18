@@ -1,0 +1,318 @@
+'use client';
+
+import Link from 'next/link';
+import { useCallback, useMemo, useState } from 'react';
+import { ApiError, clientApi } from '@/lib/client-api';
+import {
+  computeUsagePercent,
+  formatBytes,
+  formatDateTime,
+  formatPercent,
+  sortSamplesChronologically,
+  type SeriesPoint,
+} from '@/lib/format';
+import type { MetricSample, MetricsResponse, NodeItem } from '@/lib/types';
+import { MetricChart } from './metric-chart';
+import { usePreferences } from './preferences-provider';
+import { StatusBadge } from './status-badge';
+
+const WINDOWS = [5, 15, 60, 360] as const;
+type WindowMinutes = (typeof WINDOWS)[number];
+
+export function NodeDetailView({
+  initialNode,
+  initialMetrics,
+  canManageAgents,
+}: {
+  initialNode: NodeItem;
+  initialMetrics: MetricSample[] | null;
+  canManageAgents: boolean;
+}) {
+  const { locale, messages } = usePreferences();
+  const [node, setNode] = useState<NodeItem>(initialNode);
+  const [samples, setSamples] = useState<MetricSample[] | null>(() => initialMetrics && sortSamplesChronologically(initialMetrics));
+  const [windowMinutes, setWindowMinutes] = useState<WindowMinutes>(5);
+  const [showTexture, setShowTexture] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [revoking, setRevoking] = useState(false);
+  const [revokedNotice, setRevokedNotice] = useState<string | null>(null);
+
+  const loadTelemetry = useCallback(
+    async (minutes: WindowMinutes) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const [nodeRes, metricsRes] = await Promise.all([
+          clientApi<NodeItem>(`/nodes/${encodeURIComponent(node.id)}`),
+          clientApi<MetricsResponse>(`/nodes/${encodeURIComponent(node.id)}/metrics?minutes=${minutes}`),
+        ]);
+        setNode(nodeRes);
+        setSamples(sortSamplesChronologically(metricsRes.items));
+        setWindowMinutes(minutes);
+      } catch (err) {
+        setError(err instanceof ApiError ? err.message : messages.errorUnexpected);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [node.id, messages.errorUnexpected],
+  );
+
+  async function handleRevoke() {
+    if (!window.confirm(messages.revokeConfirm)) return;
+    setRevoking(true);
+    setError(null);
+    setRevokedNotice(null);
+    try {
+      await clientApi<void>(`/agents/${encodeURIComponent(node.id)}/revoke`, { method: 'POST' });
+      setRevokedNotice(messages.revokedMessage);
+      await loadTelemetry(windowMinutes);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : messages.errorUnexpected);
+    } finally {
+      setRevoking(false);
+    }
+  }
+
+  const seriesData = useMemo(() => {
+    const cpu: SeriesPoint[] = [];
+    const memory: SeriesPoint[] = [];
+    const disk: SeriesPoint[] = [];
+    const rx: SeriesPoint[] = [];
+    const tx: SeriesPoint[] = [];
+
+    samples?.forEach((sample, index) => {
+      const timestampMs = Date.parse(sample.recorded_at);
+      if (Number.isNaN(timestampMs)) return;
+      cpu.push({ index, recordedAt: sample.recorded_at, timestampMs, value: sample.cpu_percent });
+      memory.push({
+        index,
+        recordedAt: sample.recorded_at,
+        timestampMs,
+        value: computeUsagePercent(sample.memory_used_bytes, sample.memory_total_bytes),
+      });
+      disk.push({
+        index,
+        recordedAt: sample.recorded_at,
+        timestampMs,
+        value: computeUsagePercent(sample.disk_used_bytes, sample.disk_total_bytes),
+      });
+      rx.push({ index, recordedAt: sample.recorded_at, timestampMs, value: sample.network_rx_bytes });
+      tx.push({ index, recordedAt: sample.recorded_at, timestampMs, value: sample.network_tx_bytes });
+    });
+
+    return { cpu, memory, disk, rx, tx };
+  }, [samples]);
+
+  const latest = samples?.at(-1);
+
+  function labelForWindow(minutes: WindowMinutes): string {
+    if (minutes === 5) return messages.window5m;
+    if (minutes === 15) return messages.window15m;
+    if (minutes === 60) return messages.window60m;
+    return messages.window360m;
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="space-y-2">
+          <Link href="/nodes" className="text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+            ← {messages.backToNodes}
+          </Link>
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">{node.name}</h1>
+            <StatusBadge online={node.online} messages={messages} />
+          </div>
+          <p className="font-mono text-xs text-[var(--text-secondary)]">
+            {node.hostname} · {node.os}/{node.arch} · {messages.lastSeen}:{' '}
+            <span className="tabular-nums">
+              {node.last_seen_at ? formatDateTime(node.last_seen_at, locale) : messages.neverSeen}
+            </span>
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => loadTelemetry(windowMinutes)}
+            disabled={loading || revoking}
+            className="rounded-md border border-[var(--border-hairline)] bg-[var(--surface-1)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--hover-wash)] disabled:opacity-60"
+          >
+            {loading ? messages.refreshing : messages.refresh}
+          </button>
+          {canManageAgents ? <button
+            type="button"
+            onClick={handleRevoke}
+            disabled={revoking || loading || revokedNotice !== null}
+            className="rounded-md border border-[var(--status-critical)] bg-[var(--surface-1)] px-3 py-1.5 text-xs font-medium text-[var(--status-critical)] hover:bg-[var(--hover-wash)] disabled:opacity-60"
+          >
+            {revoking ? messages.revokingNode : messages.revokeNode}
+          </button> : null}
+        </div>
+      </div>
+
+      {/* Capabilities */}
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <span className="font-medium text-[var(--text-secondary)]">{messages.capabilities}:</span>
+        {node.capabilities.length > 0 ? (
+          node.capabilities.map((cap) => (
+            <span
+              key={cap}
+              className="rounded border border-[var(--border-hairline)] bg-[var(--surface-1)] px-2 py-0.5 text-[var(--text-primary)]"
+            >
+              {cap}
+            </span>
+          ))
+        ) : (
+          <span className="text-[var(--text-secondary)]">{messages.noCapabilities}</span>
+        )}
+      </div>
+
+      {revokedNotice ? (
+        <div role="status" className="rounded-md border border-[var(--status-good)] bg-[var(--surface-1)] px-4 py-3 text-sm text-[var(--text-primary)]">
+          {revokedNotice}
+        </div>
+      ) : null}
+
+      {error || !samples ? (
+        <div role="alert" className="rounded-md border border-[var(--status-critical)] bg-[var(--surface-1)] px-4 py-3 text-sm text-[var(--text-primary)]">
+          {error ?? messages.errorUnexpected}
+        </div>
+      ) : null}
+
+      {/* Single left-aligned filter row scoping all charts below */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-y border-[var(--border-hairline)] py-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="text-xs font-medium text-[var(--text-secondary)]">{messages.metricsWindowLabel}</span>
+          <div className="inline-flex rounded-md border border-[var(--border-hairline)] bg-[var(--surface-1)] p-0.5 text-xs">
+            {WINDOWS.map((minutes) => (
+              <button
+                key={minutes}
+                type="button"
+                onClick={() => loadTelemetry(minutes)}
+                disabled={loading || revoking}
+                aria-pressed={windowMinutes === minutes}
+                className={`rounded px-2.5 py-1 font-medium ${
+                  windowMinutes === minutes
+                    ? 'bg-[var(--surface-2)] text-[var(--text-primary)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {labelForWindow(minutes)}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <label className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+          <input
+            type="checkbox"
+            checked={showTexture}
+            onChange={(event) => setShowTexture(event.target.checked)}
+            className="rounded border-[var(--border-hairline)]"
+          />
+          <span>{messages.textureLabel}</span>
+        </label>
+      </div>
+
+      {/* Latest summary tiles (proportional figures, real data or em-dash when null) */}
+      <div className={`grid grid-cols-2 gap-4 lg:grid-cols-4 transition-opacity ${loading ? 'opacity-60' : ''}`}>
+        <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-1)] p-4">
+          <p className="text-xs text-[var(--text-secondary)]">{messages.cpuUsage}</p>
+          <p className="mt-1.5 text-2xl font-semibold text-[var(--text-primary)]">
+            {latest ? formatPercent(latest.cpu_percent, locale) : messages.unavailableValue}
+          </p>
+        </div>
+        <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-1)] p-4">
+          <p className="text-xs text-[var(--text-secondary)]">{messages.memoryUsage}</p>
+          <p className="mt-1.5 text-2xl font-semibold text-[var(--text-primary)]">
+            {latest
+              ? formatPercent(computeUsagePercent(latest.memory_used_bytes, latest.memory_total_bytes), locale)
+              : messages.unavailableValue}
+          </p>
+          {latest && latest.memory_used_bytes !== null && latest.memory_total_bytes !== null ? (
+            <p className="mt-0.5 text-xs tabular-nums text-[var(--text-secondary)]">
+              {formatBytes(latest.memory_used_bytes, locale)} / {formatBytes(latest.memory_total_bytes, locale)}
+            </p>
+          ) : null}
+        </div>
+        <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-1)] p-4">
+          <p className="text-xs text-[var(--text-secondary)]">{messages.diskUsage}</p>
+          <p className="mt-1.5 text-2xl font-semibold text-[var(--text-primary)]">
+            {latest
+              ? formatPercent(computeUsagePercent(latest.disk_used_bytes, latest.disk_total_bytes), locale)
+              : messages.unavailableValue}
+          </p>
+          {latest && latest.disk_used_bytes !== null && latest.disk_total_bytes !== null ? (
+            <p className="mt-0.5 text-xs tabular-nums text-[var(--text-secondary)]">
+              {formatBytes(latest.disk_used_bytes, locale)} / {formatBytes(latest.disk_total_bytes, locale)}
+            </p>
+          ) : null}
+        </div>
+        <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-1)] p-4">
+          <p className="text-xs text-[var(--text-secondary)]">{messages.networkRates}</p>
+          <p className="mt-1.5 text-sm font-semibold tabular-nums text-[var(--text-primary)]">
+            RX {latest ? formatBytes(latest.network_rx_bytes, locale) : messages.unavailableValue}
+          </p>
+          <p className="text-sm font-semibold tabular-nums text-[var(--text-secondary)]">
+            TX {latest ? formatBytes(latest.network_tx_bytes, locale) : messages.unavailableValue}
+          </p>
+        </div>
+      </div>
+
+      {!samples ? null : samples.length === 0 ? (
+        <div className="rounded-lg border border-dashed border-[var(--border-hairline)] bg-[var(--surface-1)] p-8 text-center text-sm text-[var(--text-secondary)]">
+          {messages.noMetrics}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <MetricChart
+            title={messages.cpuUsage}
+            series={[{ id: 'cpu', label: messages.cpuUsage, colorVar: '--series-1', points: seriesData.cpu }]}
+            isPercent
+            formatValue={(v) => formatPercent(v, locale)}
+            locale={locale}
+            messages={messages}
+            loading={loading}
+            showTexture={showTexture}
+          />
+          <MetricChart
+            title={messages.memoryUsage}
+            series={[{ id: 'memory', label: messages.memoryUsage, colorVar: '--series-1', points: seriesData.memory }]}
+            isPercent
+            formatValue={(v) => formatPercent(v, locale)}
+            locale={locale}
+            messages={messages}
+            loading={loading}
+            showTexture={showTexture}
+          />
+          <MetricChart
+            title={messages.diskUsage}
+            series={[{ id: 'disk', label: messages.diskUsage, colorVar: '--series-1', points: seriesData.disk }]}
+            isPercent
+            formatValue={(v) => formatPercent(v, locale)}
+            locale={locale}
+            messages={messages}
+            loading={loading}
+            showTexture={showTexture}
+          />
+          <MetricChart
+            title={messages.networkRates}
+            series={[
+              { id: 'rx', label: messages.networkRx, colorVar: '--series-1', points: seriesData.rx },
+              { id: 'tx', label: messages.networkTx, colorVar: '--series-2', points: seriesData.tx },
+            ]}
+            isPercent={false}
+            formatValue={(v) => formatBytes(v, locale)}
+            locale={locale}
+            messages={messages}
+            loading={loading}
+            showTexture={showTexture}
+          />
+        </div>
+      )}
+    </div>
+  );
+}

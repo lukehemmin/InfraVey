@@ -1,0 +1,73 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildSegments,
+  computeNiceMax,
+  computeUsagePercent,
+  formatBytes,
+  formatPercent,
+  sortSamplesChronologically,
+} from '../lib/format.ts';
+
+test('buildSegments splits on null samples and large time gaps without fabricating points', () => {
+  const base = Date.parse('2026-12-18T10:00:00Z');
+  const points = [
+    { index: 0, recordedAt: new Date(base).toISOString(), timestampMs: base, value: 12 },
+    { index: 1, recordedAt: new Date(base + 15_000).toISOString(), timestampMs: base + 15_000, value: 18 },
+    { index: 2, recordedAt: new Date(base + 30_000).toISOString(), timestampMs: base + 30_000, value: null },
+    { index: 3, recordedAt: new Date(base + 45_000).toISOString(), timestampMs: base + 45_000, value: 25 },
+    { index: 4, recordedAt: new Date(base + 300_000).toISOString(), timestampMs: base + 300_000, value: 30 },
+  ];
+
+  const segments = buildSegments(points);
+  assert.equal(segments.length, 3);
+  assert.deepEqual(
+    segments.map((seg) => seg.points.map((p) => p.value)),
+    [[12, 18], [25], [30]],
+  );
+});
+
+test('computeUsagePercent returns null when total is zero or fields are null', () => {
+  assert.equal(computeUsagePercent(null, 100), null);
+  assert.equal(computeUsagePercent(50, null), null);
+  assert.equal(computeUsagePercent(50, 0), null);
+  assert.equal(computeUsagePercent(50, 200), 25);
+});
+
+test('formatBytes and formatPercent render em-dash for unavailable null fields', () => {
+  assert.equal(formatBytes(null, 'en'), '—');
+  assert.equal(formatPercent(null, 'ko'), '—');
+  assert.equal(formatBytes(1024, 'en'), '1 KiB');
+  assert.equal(formatPercent(42.5, 'en'), '42.5%');
+});
+
+test('sortSamplesChronologically orders unsorted samples ascending', () => {
+  const sorted = sortSamplesChronologically([
+    {
+      recorded_at: '2026-12-18T10:02:00Z',
+      cpu_percent: 20,
+      memory_total_bytes: null,
+      memory_used_bytes: null,
+      disk_total_bytes: null,
+      disk_used_bytes: null,
+      network_rx_bytes: null,
+      network_tx_bytes: null,
+    },
+    {
+      recorded_at: '2026-12-18T10:01:00Z',
+      cpu_percent: 10,
+      memory_total_bytes: null,
+      memory_used_bytes: null,
+      disk_total_bytes: null,
+      disk_used_bytes: null,
+      network_rx_bytes: null,
+      network_tx_bytes: null,
+    },
+  ]);
+  assert.deepEqual(
+    sorted.map((s) => s.cpu_percent),
+    [10, 20],
+  );
+  assert.equal(computeNiceMax(340, false), 500);
+  assert.equal(computeNiceMax(12, true), 100);
+});

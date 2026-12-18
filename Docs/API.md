@@ -1,0 +1,20 @@
+# REST API
+
+모든 아래 경로에는 `/api/v1` 접두사가 붙는다. JSON 및 `204 No Content` 응답을 사용한다. 오류 응답은 `{"error":{"code":"…","message":"…"}}`이며 `X-Request-Id`를 반환한다. 브라우저에서 상태를 변경하는 요청은 설정과 일치하는 `Origin` 및 필요한 세션이 있어야 한다.
+
+| 메서드/경로 | 입력 및 동작 |
+|---|---|
+| `GET /setup` | `{initialized}` |
+| `POST /setup` | `{email,password,setup_token}` → `204`, 최초 1회 |
+| `POST /auth/login` | `{email,password}` → `204`와 보안 세션 쿠키 |
+| `POST /auth/logout` | 세션 만료·쿠키 삭제 → `204` |
+| `GET /auth/me` | 현재 사용자·조직·역할 |
+| `GET /nodes` | `{items,next_cursor}`, 선택적 `limit`, `cursor` |
+| `GET /nodes/{id}` | 조직 범위 내 서버 식별 정보 및 온라인 여부 |
+| `GET /nodes/{id}/metrics` | `{items}`. `minutes` 기본 15, 최대 1440. 최근 최대 2,000점, 시간 오름차순, 미수집 항목 `null` |
+| `POST /agents/enrollment-tokens` | `{name}` → `201 {token,expires_at}` (관리자) |
+| `POST /agents/enroll` | `{token,csr_pem}` → `{agent_id,certificate_pem,ca_pem}`; 브라우저 세션 대신 일회용 토큰 사용 |
+| `POST /agents/{id}/revoke` | 조직 내 Agent 또는 노드 ID로 폐기 → `204` (관리자) |
+| `GET /audit-logs` | 조직 범위 `{items}`, 선택적 `limit` (관리자) |
+
+Core 내부 `GET /healthz`는 DB 연결 상태를 확인한다. OpenAPI 자동 생성 및 고급 쿼리 기능은 후속 작업이다.

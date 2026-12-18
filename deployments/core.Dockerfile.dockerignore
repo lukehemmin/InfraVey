@@ -1,0 +1,9 @@
+*
+!go.mod
+!go.sum
+!core
+!core/**
+!proto
+!proto/**
+!deployments
+!deployments/core-entrypoint.sh
